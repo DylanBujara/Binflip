@@ -64,14 +64,29 @@
       <!-- SETTINGS -->
       <section id="view-settings" class="view">
         <h2>Settings</h2>
-        <label class="field">
-          <span>Anthropic API key</span>
-          <input id="key-input" type="password" autocomplete="off" placeholder="sk-ant-…" />
-        </label>
-        <p class="muted small">
-          Stored only on this device (browser local storage) and sent only to api.anthropic.com.
-          Get a key at console.anthropic.com → API keys.
-        </p>
+        <div class="field">
+          <span>AI engine</span>
+          <label class="radio"><input type="radio" name="engine" value="cloudflare" />
+            <div><b>Cloudflare AI — free</b><div class="muted small">Identifies the item and estimates prices from the AI's knowledge. No key needed.</div></div></label>
+          <label class="radio"><input type="radio" name="engine" value="claude" />
+            <div><b>Claude — live prices</b><div class="muted small">Searches eBay sold listings, FB Marketplace and retailers in real time. Needs an Anthropic API key (a few cents per scan).</div></div></label>
+        </div>
+        <div id="cloudflare-fields">
+          <label class="field">
+            <span>App passcode (only if you set APP_PASSCODE in Cloudflare)</span>
+            <input id="passcode-input" type="password" autocomplete="off" placeholder="optional" />
+          </label>
+        </div>
+        <div id="claude-fields">
+          <label class="field">
+            <span>Anthropic API key</span>
+            <input id="key-input" type="password" autocomplete="off" placeholder="sk-ant-…" />
+          </label>
+          <p class="muted small">
+            Stored only on this device (browser local storage) and sent only to api.anthropic.com.
+            Get a key at console.anthropic.com → API keys.
+          </p>
+        </div>
         <label class="field">
           <span>Your area (for local Facebook Marketplace prices)</span>
           <input id="location-input" type="text" placeholder="e.g. Columbus, OH" />
@@ -81,8 +96,8 @@
 
         <hr />
         <p class="muted small">
-          Prices are estimates found by AI web search of eBay sold listings, Facebook Marketplace and
-          retailer pages. Always spot-check before buying big.
+          Prices are AI estimates. The Claude engine checks live listings; the free Cloudflare engine uses
+          the AI's own knowledge. Always spot-check eBay sold listings before buying big.
         </p>
         <button id="clear-history" class="danger" type="button">Delete all history</button>
       </section>

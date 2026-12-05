@@ -1,5 +1,5 @@
 import "./style.css";
-import { analyzeItem } from "./analyze.js";
+import { analyzeWithCloudflare } from "./cloudflare.js";
 import { saveScan, listScans, deleteScan, clearScans, getScan } from "./db.js";
 
 const $ = (id) => document.getElementById(id);
@@ -10,6 +10,10 @@ const settings = {
   set key(v) { localStorage.setItem("binflip.key", v); },
   get location() { return localStorage.getItem("binflip.location") || ""; },
   set location(v) { localStorage.setItem("binflip.location", v); },
+  get engine() { return localStorage.getItem("binflip.engine") || "cloudflare"; },
+  set engine(v) { localStorage.setItem("binflip.engine", v); },
+  get passcode() { return localStorage.getItem("binflip.passcode") || ""; },
+  set passcode(v) { localStorage.setItem("binflip.passcode", v); },
 };
 
 // ---------- tabs ----------
@@ -97,7 +101,8 @@ function showStatus(msg, isError = false) {
 }
 
 $("analyze-btn").addEventListener("click", async () => {
-  if (!settings.key) {
+  const engine = settings.engine;
+  if (engine === "claude" && !settings.key) {
     showView("settings");
     $("key-input").focus();
     return;
@@ -109,14 +114,15 @@ $("analyze-btn").addEventListener("click", async () => {
   $("analyze-btn").disabled = true;
   $("result").innerHTML = "";
   try {
-    const result = await analyzeItem({
-      apiKey: settings.key,
-      images: photos,
-      paidPrice: paid,
-      notes,
-      location: settings.location,
-      onStatus: (s) => showStatus(s),
-    });
+    const common = { images: photos, paidPrice: paid, notes, location: settings.location, onStatus: (s) => showStatus(s) };
+    let result;
+    if (engine === "claude") {
+      const { analyzeItem } = await import("./analyze.js"); // loaded only when needed
+      result = await analyzeItem({ ...common, apiKey: settings.key });
+      result.engine = "claude";
+    } else {
+      result = await analyzeWithCloudflare({ ...common, passcode: settings.passcode });
+    }
     const thumb = await makeThumb(photos[0].dataUrl);
     const scan = {
       id: crypto.randomUUID(),
@@ -243,6 +249,7 @@ function renderResult(scan, { inModal = false } = {}) {
     ${r.reasons?.length ? `<h4>Why</h4><ul>${r.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
     ${r.tips?.length ? `<h4>Tips</h4><ul>${r.tips.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
     ${r.better_photo_hint ? `<p class="hint">📸 ${esc(r.better_photo_hint)}</p>` : ""}
+    ${r.engine === "cloudflare" ? `<p class="estimate-note">ⓘ Prices are AI estimates (Cloudflare free AI, no live search). Tap “eBay sold listings” to confirm before buying.</p>` : ""}
 
     <div class="links">
       <a href="${ebayUrl}" target="_blank" rel="noopener">eBay sold listings ↗</a>
@@ -365,8 +372,19 @@ $("export-btn").addEventListener("click", async () => {
 // ---------- settings ----------
 $("key-input").value = settings.key;
 $("location-input").value = settings.location;
+$("passcode-input").value = settings.passcode;
+document.querySelector(`input[name="engine"][value="${settings.engine}"]`).checked = true;
+function syncEngineFields() {
+  const claude = document.querySelector('input[name="engine"]:checked').value === "claude";
+  $("claude-fields").hidden = !claude;
+  $("cloudflare-fields").hidden = claude;
+}
+document.querySelectorAll('input[name="engine"]').forEach((r) => r.addEventListener("change", syncEngineFields));
+syncEngineFields();
 $("save-settings").addEventListener("click", () => {
+  settings.engine = document.querySelector('input[name="engine"]:checked').value;
   settings.key = $("key-input").value.trim();
+  settings.passcode = $("passcode-input").value.trim();
   settings.location = $("location-input").value.trim();
   $("settings-saved").hidden = false;
   setTimeout(() => ($("settings-saved").hidden = true), 1500);
@@ -377,4 +395,4 @@ $("clear-history").addEventListener("click", async () => {
   renderHistory();
 });
 
-if (!settings.key) showView("settings");
+if (settings.engine === "claude" && !settings.key) showView("settings");

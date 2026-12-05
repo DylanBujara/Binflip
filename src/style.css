@@ -121,3 +121,7 @@ button { font: inherit; cursor: pointer; }
 @media (max-width: 380px) {
   .prices { grid-template-columns: 1fr; }
 }
+
+.radio { display: flex; gap: 10px; align-items: flex-start; background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+.radio input { width: auto; margin-top: 3px; accent-color: var(--accent); }
+.estimate-note { font-size: .82rem; color: #fcd34d; background: rgba(245,158,11,.1); padding: 8px 10px; border-radius: 8px; }

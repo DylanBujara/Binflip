@@ -14,13 +14,17 @@ bought / listed / sold, record what they sold for, search, and export to CSV.
 
 ## How it works
 
-The app is a static web app (installable to your home screen). Photos are resized on
-the phone and sent to Claude (`claude-opus-5-5`), which identifies the item and uses
-web search to look up retail, eBay sold and Facebook Marketplace prices, then scores the flip.
+The app is a static web app (installable to your home screen) with one small Cloudflare
+Pages Function. You pick the AI engine in **Settings**:
 
-- Your Anthropic API key is entered in **Settings** and kept only in the browser's local storage on your device.
-- History (photos + results) is stored in the browser's IndexedDB on your device — nothing is uploaded anywhere else.
-- Each scan costs a few cents of API usage (image + a handful of web searches).
+| Engine | Cost | Prices come from |
+|---|---|---|
+| **Cloudflare AI** (default) | Free (Workers AI free tier, ~10,000 neurons/day) | The AI model's own knowledge (Llama 4 Scout vision). Estimates — no live search. |
+| **Claude** (optional) | A few cents per scan, your Anthropic API key | Live web search of eBay sold listings, FB Marketplace and retailers. |
+
+- Cloudflare engine: the photo goes to this site's `/api/analyze` (`functions/api/analyze.js`), which calls Workers AI.
+- Claude engine: the API key is kept only in the browser's local storage on your device and sent only to api.anthropic.com.
+- History (photos + results) is stored in the browser's IndexedDB on your device.
 
 ## Run it
 
@@ -36,17 +40,21 @@ The camera needs HTTPS (or localhost), so for real use deploy it:
 In the repo go to *Settings → Pages → Source: GitHub Actions*. Then open the Pages URL on
 your phone and use *Share → Add to Home Screen*.
 
-**Cloudflare Pages (from Git):** Workers & Pages → Create → Pages → Connect to Git → pick this repo.
-Framework preset: *None* (or Vite), build command `npm run build`, output directory `dist`.
-Node 22 is pinned via `.nvmrc`.
+**Cloudflare Pages (recommended — needed for the free AI):**
+1. Workers & Pages → Create → Pages → Connect to Git → pick this repo. Name the project `binflip`.
+2. Production branch `main`, framework preset *None*, build command `npm run build`, output directory `dist`.
+3. The Workers AI binding comes from `wrangler.toml` (`[ai] binding = "AI"`). If the dashboard
+   doesn't pick it up: project → Settings → Bindings → Add → Workers AI, variable name `AI`, then redeploy.
+4. Optional: to stop strangers using your free AI quota, add an environment variable
+   `APP_PASSCODE` (Settings → Variables and Secrets), redeploy, and enter the same passcode in the app's Settings.
 
-**Cloudflare Pages (no Git):** run `npm run build`, then Workers & Pages → Create → Pages →
-*Upload assets* and drop in the contents of `dist/` (or a zip of it).
+The free AI only works on the deployed site — `npm run dev` locally serves the UI but not `/api/analyze`
+(use `npx wrangler pages dev dist` for that).
 
-Netlify and Vercel work the same way: build `npm run build`, output `dist`.
+Netlify/Vercel can host the UI, but only the Claude engine works there.
 
 ## Notes
 
-- Prices are AI-gathered estimates from public listings — spot-check before big buys.
+- Prices are AI estimates — the free engine has no live data, so spot-check eBay sold listings before big buys.
 - eBay profit uses ~13.6% fees and excludes shipping; FB profit assumes local pickup, no fees.
 - Best results: shoot the label / model number / box. Use **Add another angle** for up to 4 photos.

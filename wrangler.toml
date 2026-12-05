@@ -1,0 +1,9 @@
+# Cloudflare Pages config (read automatically when the project is connected to Git).
+# The Pages project should be named "binflip" to match.
+name = "binflip"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"
+
+# Free Workers AI, available to functions/api/analyze.js as env.AI
+[ai]
+binding = "AI"
