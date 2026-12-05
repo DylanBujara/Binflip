@@ -1,0 +1,380 @@
+import "./style.css";
+import { analyzeItem } from "./analyze.js";
+import { saveScan, listScans, deleteScan, clearScans, getScan } from "./db.js";
+
+const $ = (id) => document.getElementById(id);
+const EBAY_FEE = 0.136; // approx. final value fee + per-order fee for most categories
+
+const settings = {
+  get key() { return localStorage.getItem("binflip.key") || ""; },
+  set key(v) { localStorage.setItem("binflip.key", v); },
+  get location() { return localStorage.getItem("binflip.location") || ""; },
+  set location(v) { localStorage.setItem("binflip.location", v); },
+};
+
+// ---------- tabs ----------
+document.querySelectorAll(".tab").forEach((btn) =>
+  btn.addEventListener("click", () => showView(btn.dataset.view)),
+);
+function showView(name) {
+  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
+  if (name === "history") renderHistory();
+  window.scrollTo(0, 0);
+}
+
+// ---------- image handling ----------
+let photos = []; // [{ mediaType, base64, dataUrl }]
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read that image.")); };
+    img.src = url;
+  });
+}
+
+function resize(img, maxSide, quality) {
+  const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.naturalWidth * scale);
+  canvas.height = Math.round(img.naturalHeight * scale);
+  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", quality);
+}
+
+let addingExtra = false;
+$("photo-input").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const img = await loadImage(file);
+    const dataUrl = resize(img, 1568, 0.85); // 1568px is the model's sweet spot for vision
+    const photo = { mediaType: "image/jpeg", base64: dataUrl.split(",")[1], dataUrl };
+    if (addingExtra && photos.length) {
+      photos.push(photo);
+    } else {
+      photos = [photo];
+      $("result").innerHTML = "";
+    }
+    addingExtra = false;
+    renderCapture();
+  } catch (err) {
+    showStatus(err.message, true);
+  }
+});
+
+$("add-photo-btn").addEventListener("click", () => {
+  addingExtra = true;
+  $("photo-input").click();
+});
+
+function renderCapture() {
+  const has = photos.length > 0;
+  $("capture-empty").hidden = has;
+  $("preview").hidden = !has;
+  if (has) $("preview").src = photos[0].dataUrl;
+  $("analyze-btn").disabled = !has;
+  $("add-photo-btn").hidden = !has || photos.length >= 4;
+  $("extra-thumbs").innerHTML = photos
+    .slice(1)
+    .map((p, i) => `<div class="thumb-wrap"><img src="${p.dataUrl}" alt=""><button data-i="${i + 1}" aria-label="Remove">✕</button></div>`)
+    .join("");
+  $("extra-thumbs").querySelectorAll("button").forEach((b) =>
+    b.addEventListener("click", () => { photos.splice(Number(b.dataset.i), 1); renderCapture(); }),
+  );
+}
+
+// ---------- analyze ----------
+function showStatus(msg, isError = false) {
+  const el = $("status");
+  el.hidden = !msg;
+  el.className = `status${isError ? " error" : ""}`;
+  el.innerHTML = isError ? esc(msg) : `<span class="spinner"></span>${esc(msg)}`;
+}
+
+$("analyze-btn").addEventListener("click", async () => {
+  if (!settings.key) {
+    showView("settings");
+    $("key-input").focus();
+    return;
+  }
+  const paidRaw = $("paid-input").value.trim();
+  const paid = paidRaw === "" ? null : Number(paidRaw);
+  const notes = $("notes-input").value.trim();
+
+  $("analyze-btn").disabled = true;
+  $("result").innerHTML = "";
+  try {
+    const result = await analyzeItem({
+      apiKey: settings.key,
+      images: photos,
+      paidPrice: paid,
+      notes,
+      location: settings.location,
+      onStatus: (s) => showStatus(s),
+    });
+    const thumb = await makeThumb(photos[0].dataUrl);
+    const scan = {
+      id: crypto.randomUUID(),
+      createdAt: Date.now(),
+      paid,
+      notes,
+      thumb,
+      photo: photos[0].dataUrl,
+      result,
+      status: "considering", // considering | bought | listed | sold | passed
+      soldFor: null,
+    };
+    await saveScan(scan);
+    showStatus("");
+    $("result").innerHTML = renderResult(scan);
+    bindResultActions($("result"), scan);
+    $("result").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (err) {
+    console.error(err);
+    showStatus(friendlyError(err), true);
+  } finally {
+    $("analyze-btn").disabled = photos.length === 0;
+  }
+});
+
+function friendlyError(err) {
+  const status = err?.status;
+  if (status === 401) return "Your API key was rejected. Check it in Settings.";
+  if (status === 429) return "Rate limited — wait a moment and try again.";
+  if (status === 529 || status === 503) return "The AI service is busy — try again in a minute.";
+  if (err?.name === "APIConnectionError" || /fetch|network/i.test(err?.message)) return "Network problem — check your connection and try again.";
+  return err?.message || "Something went wrong.";
+}
+
+async function makeThumb(dataUrl) {
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  return resize(img, 360, 0.7);
+}
+
+// ---------- result rendering ----------
+const money = (n) => (n == null || isNaN(n) ? "—" : `$${Number(n).toFixed(n >= 100 ? 0 : 2)}`);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+function ratingClass(r) {
+  if (r >= 7) return "good";
+  if (r >= 4.5) return "ok";
+  return "bad";
+}
+
+function profitRows(r, paid) {
+  if (paid == null) return "";
+  const rows = [];
+  if (r.ebay_avg_sold != null) {
+    const net = r.ebay_avg_sold * (1 - EBAY_FEE) - paid;
+    rows.push(`<div class="profit ${net >= 0 ? "pos" : "neg"}"><span>eBay profit (after ~13.6% fees, before shipping)</span><b>${money(net)}</b></div>`);
+  }
+  if (r.fb_avg_price != null) {
+    const net = r.fb_avg_price - paid;
+    rows.push(`<div class="profit ${net >= 0 ? "pos" : "neg"}"><span>FB Marketplace profit (local, no fees)</span><b>${money(net)}</b></div>`);
+  }
+  return rows.join("");
+}
+
+function range(lo, hi) {
+  if (lo == null && hi == null) return "";
+  return `<div class="range">${money(lo)} – ${money(hi)}</div>`;
+}
+
+function renderResult(scan, { inModal = false } = {}) {
+  const r = scan.result;
+  const rating = Number(r.flip_rating) || 0;
+  const cls = ratingClass(rating);
+  const ebayUrl = `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(r.ebay_search_query || r.item_name)}&LH_Sold=1&LH_Complete=1`;
+  const fbUrl = `https://www.facebook.com/marketplace/search/?query=${encodeURIComponent(r.ebay_search_query || r.item_name)}`;
+  const conf = Math.round((Number(r.identification_confidence) || 0) * 100);
+
+  return `
+  <article class="card result">
+    ${inModal ? `<img class="modal-photo" src="${scan.photo || scan.thumb}" alt="">` : ""}
+    <div class="result-head">
+      <div class="gauge ${cls}">
+        <div class="gauge-num">${rating.toFixed(rating % 1 ? 1 : 0)}</div>
+        <div class="gauge-sub">/10</div>
+      </div>
+      <div class="result-title">
+        <div class="verdict ${cls}">${esc(r.verdict || "")}</div>
+        <h3>${esc(r.item_name)}</h3>
+        <div class="muted small">${esc([r.brand, r.model, r.category].filter(Boolean).join(" · "))}</div>
+        <div class="muted small">ID confidence ${conf}% · ${esc(r.condition_assumed || "")}</div>
+      </div>
+    </div>
+
+    <div class="prices">
+      <div class="price-box">
+        <div class="label">MSRP</div>
+        <div class="value">${money(r.msrp)}</div>
+        <div class="note">${esc(r.msrp_source || "")}</div>
+      </div>
+      <div class="price-box">
+        <div class="label">eBay sold avg</div>
+        <div class="value">${money(r.ebay_avg_sold)}</div>
+        ${range(r.ebay_low, r.ebay_high)}
+        <div class="note">${esc(r.ebay_note || "")}</div>
+      </div>
+      <div class="price-box">
+        <div class="label">FB Marketplace avg</div>
+        <div class="value">${money(r.fb_avg_price)}</div>
+        ${range(r.fb_low, r.fb_high)}
+        <div class="note">${esc(r.fb_note || "")}</div>
+      </div>
+    </div>
+
+    <div class="kv">
+      <div><span>Paid / bin price</span><b>${scan.paid != null ? money(scan.paid) : "—"}</b></div>
+      <div><span>Max buy price</span><b>${money(r.max_buy_price)}</b></div>
+      <div><span>List it at</span><b>${money(r.recommended_list_price)}</b></div>
+      <div><span>Best place to sell</span><b>${esc(r.best_platform || "—")}</b></div>
+      <div><span>Sells</span><b>${esc(r.sell_speed || "—")}</b></div>
+    </div>
+    ${profitRows(r, scan.paid)}
+
+    ${r.reasons?.length ? `<h4>Why</h4><ul>${r.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    ${r.tips?.length ? `<h4>Tips</h4><ul>${r.tips.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    ${r.better_photo_hint ? `<p class="hint">📸 ${esc(r.better_photo_hint)}</p>` : ""}
+
+    <div class="links">
+      <a href="${ebayUrl}" target="_blank" rel="noopener">eBay sold listings ↗</a>
+      <a href="${fbUrl}" target="_blank" rel="noopener">FB Marketplace ↗</a>
+    </div>
+
+    ${r.sources?.length ? `<details class="sources"><summary>Sources (${r.sources.length})</summary><ul>${r.sources
+      .map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></li>`)
+      .join("")}</ul></details>` : ""}
+
+    <div class="track">
+      <label class="field inline"><span>Status</span>
+        <select data-act="status">
+          ${["considering", "bought", "listed", "sold", "passed"].map((s) => `<option ${scan.status === s ? "selected" : ""}>${s}</option>`).join("")}
+        </select>
+      </label>
+      <label class="field inline"><span>Sold for $</span>
+        <input data-act="soldFor" type="number" inputmode="decimal" step="0.01" value="${scan.soldFor ?? ""}" placeholder="—" />
+      </label>
+    </div>
+    <div class="muted small">${new Date(scan.createdAt).toLocaleString()}${scan.notes ? ` · “${esc(scan.notes)}”` : ""}</div>
+    ${inModal ? `<button class="danger small" data-act="delete" type="button">Delete scan</button>` : ""}
+  </article>`;
+}
+
+function bindResultActions(root, scan, onChange = () => {}) {
+  root.querySelector('[data-act="status"]')?.addEventListener("change", async (e) => {
+    scan.status = e.target.value;
+    await saveScan(scan);
+    onChange();
+  });
+  root.querySelector('[data-act="soldFor"]')?.addEventListener("change", async (e) => {
+    scan.soldFor = e.target.value === "" ? null : Number(e.target.value);
+    if (scan.soldFor != null) scan.status = "sold";
+    await saveScan(scan);
+    onChange();
+  });
+  root.querySelector('[data-act="delete"]')?.addEventListener("click", async () => {
+    if (!confirm("Delete this scan?")) return;
+    await deleteScan(scan.id);
+    closeModal();
+    renderHistory();
+  });
+}
+
+// ---------- history ----------
+async function renderHistory() {
+  const q = $("history-search").value.trim().toLowerCase();
+  const scans = await listScans();
+  const filtered = q
+    ? scans.filter((s) => `${s.result.item_name} ${s.result.brand} ${s.result.model} ${s.notes} ${s.status}`.toLowerCase().includes(q))
+    : scans;
+
+  const bought = scans.filter((s) => ["bought", "listed", "sold"].includes(s.status));
+  const sold = scans.filter((s) => s.soldFor != null);
+  const spent = bought.reduce((t, s) => t + (s.paid || 0), 0);
+  const revenue = sold.reduce((t, s) => t + s.soldFor, 0);
+  $("history-stats").innerHTML = scans.length
+    ? `<div><b>${scans.length}</b><span>scanned</span></div>
+       <div><b>${bought.length}</b><span>bought</span></div>
+       <div><b>${money(spent)}</b><span>spent</span></div>
+       <div><b>${money(revenue)}</b><span>sold</span></div>`
+    : "";
+
+  if (!filtered.length) {
+    $("history-list").innerHTML = `<p class="muted center">${scans.length ? "No matches." : "No scans yet. Snap your first find!"}</p>`;
+    return;
+  }
+  $("history-list").innerHTML = filtered
+    .map((s) => {
+      const r = s.result;
+      const rating = Number(r.flip_rating) || 0;
+      return `<button class="hist-item" data-id="${s.id}" type="button">
+        <img src="${s.thumb}" alt="" loading="lazy">
+        <div class="hist-main">
+          <div class="hist-name">${esc(r.item_name)}</div>
+          <div class="muted small">MSRP ${money(r.msrp)} · eBay ${money(r.ebay_avg_sold)} · FB ${money(r.fb_avg_price)}</div>
+          <div class="muted small">${new Date(s.createdAt).toLocaleDateString()} · ${esc(s.status)}${s.paid != null ? ` · paid ${money(s.paid)}` : ""}${s.soldFor != null ? ` · sold ${money(s.soldFor)}` : ""}</div>
+        </div>
+        <div class="pill ${ratingClass(rating)}">${rating.toFixed(rating % 1 ? 1 : 0)}</div>
+      </button>`;
+    })
+    .join("");
+  $("history-list").querySelectorAll(".hist-item").forEach((el) =>
+    el.addEventListener("click", () => openScan(el.dataset.id)),
+  );
+}
+$("history-search").addEventListener("input", renderHistory);
+
+async function openScan(id) {
+  const scan = await getScan(id);
+  if (!scan) return;
+  $("modal-body").innerHTML = renderResult(scan, { inModal: true });
+  bindResultActions($("modal-body"), scan, renderHistory);
+  $("modal").hidden = false;
+  document.body.classList.add("no-scroll");
+}
+function closeModal() {
+  $("modal").hidden = true;
+  document.body.classList.remove("no-scroll");
+}
+$("modal-close").addEventListener("click", closeModal);
+$("modal").addEventListener("click", (e) => { if (e.target === $("modal")) closeModal(); });
+
+$("export-btn").addEventListener("click", async () => {
+  const scans = await listScans();
+  const cols = ["date", "item", "brand", "model", "flip_rating", "verdict", "msrp", "ebay_avg_sold", "fb_avg_price", "max_buy_price", "paid", "status", "sold_for", "notes"];
+  const rows = scans.map((s) => {
+    const r = s.result;
+    return [new Date(s.createdAt).toISOString(), r.item_name, r.brand, r.model, r.flip_rating, r.verdict, r.msrp, r.ebay_avg_sold, r.fb_avg_price, r.max_buy_price, s.paid, s.status, s.soldFor, s.notes];
+  });
+  const csv = [cols, ...rows].map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = `binflip-history-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+// ---------- settings ----------
+$("key-input").value = settings.key;
+$("location-input").value = settings.location;
+$("save-settings").addEventListener("click", () => {
+  settings.key = $("key-input").value.trim();
+  settings.location = $("location-input").value.trim();
+  $("settings-saved").hidden = false;
+  setTimeout(() => ($("settings-saved").hidden = true), 1500);
+});
+$("clear-history").addEventListener("click", async () => {
+  if (!confirm("Delete ALL scan history? This can't be undone.")) return;
+  await clearScans();
+  renderHistory();
+});
+
+if (!settings.key) showView("settings");
