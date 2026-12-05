@@ -36,7 +36,14 @@ The camera needs HTTPS (or localhost), so for real use deploy it:
 In the repo go to *Settings → Pages → Source: GitHub Actions*. Then open the Pages URL on
 your phone and use *Share → Add to Home Screen*.
 
-Any static host (Netlify, Cloudflare Pages, Vercel) also works: build command `npm run build`, output `dist`.
+**Cloudflare Pages (from Git):** Workers & Pages → Create → Pages → Connect to Git → pick this repo.
+Framework preset: *None* (or Vite), build command `npm run build`, output directory `dist`.
+Node 22 is pinned via `.nvmrc`.
+
+**Cloudflare Pages (no Git):** run `npm run build`, then Workers & Pages → Create → Pages →
+*Upload assets* and drop in the contents of `dist/` (or a zip of it).
+
+Netlify and Vercel work the same way: build `npm run build`, output `dist`.
 
 ## Notes
 
