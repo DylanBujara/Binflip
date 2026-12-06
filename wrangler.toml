@@ -1,6 +1,6 @@
 # Cloudflare Worker config (used by Workers Builds / `npx wrangler deploy`).
 # "name" must match the Worker's name in the Cloudflare dashboard.
-name = "binflip"
+name = "binflipper"
 main = "worker/index.js"
 compatibility_date = "2026-12-01"
 

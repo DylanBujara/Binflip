@@ -41,7 +41,7 @@ In the repo go to *Settings → Pages → Source: GitHub Actions*. Then open the
 your phone and use *Share → Add to Home Screen*.
 
 **Cloudflare Workers (recommended — needed for the free AI):**
-1. Workers & Pages → Create → Import a repository → pick this repo. Name the Worker `binflip`
+1. Workers & Pages → Create → Import a repository → pick this repo. Name the Worker `binflipper`
    (it must match `name` in `wrangler.toml`).
 2. Build command `npm run build`, deploy command `npx wrangler deploy`, production branch `main`.
 3. `wrangler.toml` serves `dist/` as static assets, routes `/api/*` to `worker/index.js`,
