@@ -1,6 +1,6 @@
-// Cloudflare Pages Function: POST /api/analyze
+// POST /api/analyze handler (called from worker/index.js)
 // Identifies an item from a photo with Workers AI (free tier) and estimates resale value.
-// Requires a Workers AI binding named "AI" (see wrangler.toml / README).
+// Requires a Workers AI binding named "AI" (declared in wrangler.toml).
 // Optional: set an APP_PASSCODE environment variable so only you can use your free quota.
 
 const MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
@@ -70,7 +70,7 @@ export async function onRequestPost({ request, env }) {
     return json({ error: "Wrong or missing app passcode. Set it in Settings." }, 401);
   }
   if (!env.AI) {
-    return json({ error: "Workers AI isn't connected. Add an AI binding named \"AI\" to the Pages project." }, 500);
+    return json({ error: "Workers AI isn't connected. Check the [ai] binding in wrangler.toml and redeploy." }, 500);
   }
 
   let body;
