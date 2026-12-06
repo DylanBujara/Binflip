@@ -14,41 +14,34 @@
   </head>
   <body>
     <header class="topbar">
-      <div class="brand"><span class="logo">♻️</span> BinFlip</div>
+      <div class="topbar-inner">
+        <div class="brand"><span class="logo">♻️</span> BinFlip</div>
+        <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings">⚙️</button>
+      </div>
     </header>
 
     <main>
-      <!-- SCAN -->
+      <!-- SCAN N' SELL -->
       <section id="view-scan" class="view active">
-        <label class="capture" id="capture-label">
-          <input id="photo-input" type="file" accept="image/*" capture="environment" hidden />
-          <div id="capture-empty" class="capture-empty">
-            <div class="cam">📷</div>
-            <div class="capture-title">Tap to snap an item</div>
-            <div class="muted">Front of item, box or label works best</div>
-          </div>
-          <img id="preview" alt="" hidden />
-        </label>
+        <div class="bin-price">
+          <span>Bin price</span>
+          <div class="money"><span>$</span><input id="bin-price" type="number" inputmode="decimal" min="0" step="0.01" /></div>
+        </div>
 
-        <div class="row">
-          <label class="field">
-            <span>Bin price (what you'd pay)</span>
-            <div class="money"><span>$</span><input id="paid-input" type="number" inputmode="decimal" min="0" step="0.01" placeholder="optional" /></div>
+        <div class="camera-zone">
+          <label class="camera-btn" aria-label="Take photo and scan">
+            <input id="camera-input" type="file" accept="image/*" capture="environment" hidden />
+            <span class="camera-icon">📷</span>
+            <span class="camera-label">Tap to scan</span>
           </label>
+          <label class="upload-btn">
+            <input id="upload-input" type="file" accept="image/*" multiple hidden />
+            ⬆ Upload photos
+          </label>
+          <p class="muted small center-text">Snap and keep moving. Results pop in below while you scan the next item.</p>
         </div>
-        <label class="field">
-          <span>Notes (condition, model #, size…)</span>
-          <input id="notes-input" type="text" placeholder="optional — e.g. new in box, missing remote" />
-        </label>
 
-        <div class="actions">
-          <button id="add-photo-btn" class="secondary" type="button" hidden>➕ Add another angle</button>
-          <button id="analyze-btn" class="primary" type="button" disabled>Get flip rating</button>
-        </div>
-        <div id="extra-thumbs" class="extra-thumbs"></div>
-
-        <div id="status" class="status" hidden></div>
-        <div id="result"></div>
+        <div id="scan-feed" class="feed"></div>
       </section>
 
       <!-- HISTORY -->
@@ -57,8 +50,20 @@
           <input id="history-search" type="search" placeholder="Search history…" />
           <button id="export-btn" class="secondary small" type="button">Export CSV</button>
         </div>
-        <div id="history-stats" class="history-stats"></div>
         <div id="history-list" class="history-list"></div>
+      </section>
+
+      <!-- INVENTORY -->
+      <section id="view-inventory" class="view">
+        <div id="inv-stats" class="stats"></div>
+        <button id="inv-add-btn" class="primary full" type="button">➕ Add from history</button>
+        <div id="inv-filters" class="chips">
+          <button data-filter="all" class="chip active" type="button">All</button>
+          <button data-filter="bought" class="chip" type="button">In stock</button>
+          <button data-filter="listed" class="chip" type="button">Listed</button>
+          <button data-filter="sold" class="chip" type="button">Sold</button>
+        </div>
+        <div id="inv-list" class="history-list"></div>
       </section>
 
       <!-- SETTINGS -->
@@ -104,9 +109,9 @@
     </main>
 
     <nav class="tabbar">
-      <button data-view="scan" class="tab active">📷<span>Scan</span></button>
       <button data-view="history" class="tab">🗂️<span>History</span></button>
-      <button data-view="settings" class="tab">⚙️<span>Settings</span></button>
+      <button data-view="scan" class="tab tab-scan active"><span class="scan-circle">📷</span><span>Scan n' Sell</span></button>
+      <button data-view="inventory" class="tab">📦<span>Inventory</span></button>
     </nav>
 
     <div id="modal" class="modal" hidden>
