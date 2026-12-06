@@ -9,7 +9,7 @@ const SYSTEM_PROMPT = `You are an expert reseller who flips items bought at bin 
 
 From the photo, identify the exact item as precisely as you can: brand, product line, model number, size/color/variant. Read any visible text, labels, barcodes or model numbers.
 
-Then, from your own knowledge of retail and resale prices (you have no internet access), estimate:
+Then, from your own knowledge of US retail and resale prices (you have no internet access), estimate the following. ALL prices must be in US dollars (USD) for the US market, so eBay and Facebook numbers are directly comparable (the app converts them to the user's currency):
 - MSRP / original retail price in USD.
 - Typical eBay SOLD prices (not asking prices) for this item in the assumed condition.
 - Typical Facebook Marketplace prices.
@@ -88,7 +88,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const details = [
-    paidPrice != null && paidPrice !== "" ? `Bin price I'd pay: $${Number(paidPrice).toFixed(2)}` : "Bin price: not given",
+    paidPrice != null && paidPrice !== "" ? `Bin price I'd pay: $${Number(paidPrice).toFixed(2)} USD` : "Bin price: not given",
     notes ? `My notes: ${String(notes).slice(0, 500)}` : null,
     location ? `My area: ${String(location).slice(0, 100)}` : null,
   ].filter(Boolean).join("\n");
@@ -159,5 +159,6 @@ function normalize(d) {
   d.ebay_search_query = d.ebay_search_query || d.item_name;
   d.sources = [];
   d.engine = "cloudflare";
+  d.currency = "USD"; // prompt asks for USD; the app converts for display
   return d;
 }

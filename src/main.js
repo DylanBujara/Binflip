@@ -1,6 +1,7 @@
 import "./style.css";
 import { analyzeWithCloudflare } from "./cloudflare.js";
-import { saveScan, listScans, deleteScan, clearScans, getScan } from "./db.js";
+import { saveScan, listScans, deleteScan, getScan } from "./db.js";
+import { CURRENCIES, isCurrency, loadRates, ratesInfo, convert, formatMoney, currencySymbol } from "./currency.js";
 
 const $ = (id) => document.getElementById(id);
 const EBAY_FEE = 0.136; // approx. final value fee + per-order fee for most categories
@@ -20,6 +21,11 @@ const settings = {
     return v === null || v === "" || isNaN(Number(v)) ? DEFAULT_BIN_PRICE : Number(v);
   },
   set binPrice(v) { localStorage.setItem("binflip.binPrice", String(v)); },
+  get currency() {
+    const c = localStorage.getItem("binflip.currency");
+    return isCurrency(c) ? c : "USD";
+  },
+  set currency(v) { localStorage.setItem("binflip.currency", v); },
 };
 
 // Inventory statuses ("bought" is shown as "In stock").
@@ -29,7 +35,24 @@ const statusLabel = (s) => (INV_STATUSES.find(([v]) => v === s) || [, s])[1];
 const inInventory = (s) => s.inInventory ?? ["bought", "listed", "sold"].includes(s.status);
 
 // ---------- helpers ----------
-const money = (n) => (n == null || isNaN(n) ? "—" : `$${Number(n).toFixed(n >= 100 ? 0 : 2)}`);
+// ---------- money & currency ----------
+// Every scan stores the currency its prices are in (result.currency for AI prices,
+// scan.currency for what you paid / sold for). Everything is converted to the
+// currency chosen in Settings before it is shown or compared.
+const cur = () => settings.currency;
+const money = (n) => formatMoney(n, cur()); // n is already in the display currency
+const toCur = (amount, from) => convert(amount, from || "USD", cur());
+function moneyFrom(amount, from) {
+  if (amount == null || amount === "" || isNaN(amount)) return "—";
+  const v = toCur(amount, from);
+  // No exchange rate available: show the original amount with its currency code rather than a wrong number.
+  return v == null ? `${formatMoney(amount, from || "USD")} ${from || "USD"}` : formatMoney(v, cur());
+}
+const rv = (r, f) => toCur(r[f], r.currency); // AI price, converted (number or null)
+const sv = (s, f) => toCur(s[f], s.currency); // your paid/sold amount, converted
+const R = (r, f) => moneyFrom(r[f], r.currency);
+const S = (s, f) => moneyFrom(s[f], s.currency);
+const round2 = (n) => (n == null ? null : Math.round(n * 100) / 100);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const ratingOf = (r) => Number(r?.flip_rating) || 0;
 const fmtRating = (n) => n.toFixed(n % 1 ? 1 : 0);
@@ -38,7 +61,7 @@ function ratingClass(r) {
   if (r >= 4.5) return "ok";
   return "bad";
 }
-const bestResale = (r) => r.ebay_avg_sold ?? r.fb_avg_price ?? null;
+const bestResale = (r) => rv(r, "ebay_avg_sold") ?? rv(r, "fb_avg_price") ?? null; // in display currency
 
 // ---------- navigation ----------
 let currentView = "scan";
@@ -66,6 +89,8 @@ function refreshLists() {
 
 // ---------- bin price (remembered, default $20) ----------
 $("bin-price").value = settings.binPrice;
+$("bin-symbol").textContent = currencySymbol(cur());
+$("bin-code").textContent = cur();
 $("bin-price").addEventListener("change", () => {
   const v = $("bin-price").value.trim();
   if (v === "" || isNaN(Number(v)) || Number(v) < 0) {
@@ -129,6 +154,7 @@ function startScan(photos) {
     photos,
     thumb: resize(photos[0].img, 360, 0.7),
     paid: settings.binPrice,
+    currency: cur(),
     el: document.createElement("div"),
   };
   job.el.className = "feed-item";
@@ -144,25 +170,30 @@ async function runJob(job) {
     if (engine === "claude" && !settings.key) {
       throw new Error("Add your Anthropic API key in Settings, or switch to the free Cloudflare engine.");
     }
-    const common = {
-      images: job.photos,
-      paidPrice: job.paid,
-      notes: "",
-      location: settings.location,
-      onStatus: (s) => renderPending(job, s),
-    };
+    const common = { images: job.photos, location: settings.location, onStatus: (s) => renderPending(job, s) };
     let result;
     if (engine === "claude") {
+      // Claude searches live listings and reports every price in your currency.
       const { analyzeItem } = await import("./analyze.js"); // loaded only when needed
-      result = await analyzeItem({ ...common, apiKey: settings.key });
+      result = await analyzeItem({ ...common, apiKey: settings.key, paidPrice: job.paid, currency: job.currency, notes: "" });
       result.engine = "claude";
     } else {
-      result = await analyzeWithCloudflare({ ...common, passcode: settings.passcode });
+      // The free model prices in USD; give it the bin price in USD so its rating compares like with like.
+      await loadRates();
+      const paidUsd = convert(job.paid, job.currency, "USD");
+      result = await analyzeWithCloudflare({
+        ...common,
+        paidPrice: paidUsd == null ? null : round2(paidUsd),
+        notes: paidUsd == null && job.paid != null ? `Bin price: ${job.paid} ${job.currency}` : "",
+        passcode: settings.passcode,
+      });
     }
+    if (!isCurrency(result.currency) && !/^[A-Z]{3}$/.test(result.currency || "")) result.currency = engine === "claude" ? job.currency : "USD";
     const scan = {
       id: job.id,
       createdAt: Date.now(),
       paid: job.paid,
+      currency: job.currency,
       notes: "",
       thumb: job.thumb,
       photo: job.photos[0].dataUrl,
@@ -197,7 +228,7 @@ function renderPending(job, msg) {
       <img src="${job.thumb}" alt="">
       <div class="feed-main">
         <div class="feed-name"><span class="spinner"></span>${esc(msg)}</div>
-        <div class="muted small">Bin price ${money(job.paid)}</div>
+        <div class="muted small">Bin price ${formatMoney(job.paid, job.currency)}</div>
       </div>
     </div>`;
 }
@@ -234,11 +265,11 @@ function itemRow(s, { mode = "scan" } = {}) {
   let line2;
   let line3;
   if (mode === "inventory") {
-    line2 = `Cost ${money(s.paid)} · Est. ${money(bestResale(r))}${s.soldFor != null ? ` · Sold ${money(s.soldFor)}` : ""}`;
+    line2 = `Cost ${S(s, "paid")} · Est. ${money(bestResale(r))}${s.soldFor != null ? ` · Sold ${S(s, "soldFor")}` : ""}`;
     line3 = `<span class="status-chip st-${esc(s.status)}">${esc(statusLabel(s.status))}</span>`;
   } else {
-    line2 = `MSRP ${money(r.msrp)} · eBay ${money(r.ebay_avg_sold)} · FB ${money(r.fb_avg_price)}`;
-    line3 = `<span class="verdict ${cls}">${esc(r.verdict || "")}</span>${s.paid != null ? ` · paid ${money(s.paid)}` : ""}${
+    line2 = `MSRP ${R(r, "msrp")} · eBay ${R(r, "ebay_avg_sold")} · FB ${R(r, "fb_avg_price")}`;
+    line3 = `<span class="verdict ${cls}">${esc(r.verdict || "")}</span>${s.paid != null ? ` · paid ${S(s, "paid")}` : ""}${
       mode === "history" ? ` · ${new Date(s.createdAt).toLocaleDateString()}` : ""
     }${inInventory(s) ? ` · 📦` : ""}`;
   }
@@ -254,22 +285,33 @@ function itemRow(s, { mode = "scan" } = {}) {
 }
 
 // ---------- full result (modal) ----------
-function profitRows(r, paid) {
+function profitRows(scan) {
+  const r = scan.result;
+  const paid = sv(scan, "paid");
   if (paid == null) return "";
   const rows = [];
-  if (r.ebay_avg_sold != null) {
-    const net = r.ebay_avg_sold * (1 - EBAY_FEE) - paid;
+  const ebay = rv(r, "ebay_avg_sold");
+  const fb = rv(r, "fb_avg_price");
+  if (ebay != null) {
+    const net = ebay * (1 - EBAY_FEE) - paid;
     rows.push(`<div class="profit ${net >= 0 ? "pos" : "neg"}"><span>eBay profit (after ~13.6% fees, before shipping)</span><b>${money(net)}</b></div>`);
   }
-  if (r.fb_avg_price != null) {
-    const net = r.fb_avg_price - paid;
+  if (fb != null) {
+    const net = fb - paid;
     rows.push(`<div class="profit ${net >= 0 ? "pos" : "neg"}"><span>FB Marketplace profit (local, no fees)</span><b>${money(net)}</b></div>`);
   }
   return rows.join("");
 }
-const range = (lo, hi) => (lo == null && hi == null ? "" : `<div class="range">${money(lo)} – ${money(hi)}</div>`);
+function fxNote(r) {
+  const from = r.currency || "USD";
+  if (from === cur()) return "";
+  const info = ratesInfo();
+  if (toCur(1, from) == null) return `<p class="estimate-note">ⓘ Couldn't load exchange rates, so prices are shown in ${esc(from)}. They'll convert to ${esc(cur())} once you're online.</p>`;
+  return `<p class="muted small">Prices converted from ${esc(from)} to ${esc(cur())}${info?.date ? ` at the ${esc(info.date)} exchange rate` : ""}.</p>`;
+}
+const range = (r, lo, hi) => (r[lo] == null && r[hi] == null ? "" : `<div class="range">${R(r, lo)} – ${R(r, hi)}</div>`);
 
-function renderResult(scan) {
+function renderResult(scan, ctx = "history") {
   const r = scan.result;
   const rating = ratingOf(r);
   const cls = ratingClass(rating);
@@ -294,18 +336,19 @@ function renderResult(scan) {
     </div>
 
     <div class="prices">
-      <div class="price-box"><div class="label">MSRP</div><div class="value">${money(r.msrp)}</div><div class="note">${esc(r.msrp_source || "")}</div></div>
-      <div class="price-box"><div class="label">eBay sold avg</div><div class="value">${money(r.ebay_avg_sold)}</div>${range(r.ebay_low, r.ebay_high)}<div class="note">${esc(r.ebay_note || "")}</div></div>
-      <div class="price-box"><div class="label">FB Marketplace avg</div><div class="value">${money(r.fb_avg_price)}</div>${range(r.fb_low, r.fb_high)}<div class="note">${esc(r.fb_note || "")}</div></div>
+      <div class="price-box"><div class="label">MSRP</div><div class="value">${R(r, "msrp")}</div><div class="note">${esc(r.msrp_source || "")}</div></div>
+      <div class="price-box"><div class="label">eBay sold avg</div><div class="value">${R(r, "ebay_avg_sold")}</div>${range(r, "ebay_low", "ebay_high")}<div class="note">${esc(r.ebay_note || "")}</div></div>
+      <div class="price-box"><div class="label">FB Marketplace avg</div><div class="value">${R(r, "fb_avg_price")}</div>${range(r, "fb_low", "fb_high")}<div class="note">${esc(r.fb_note || "")}</div></div>
     </div>
 
     <div class="kv">
-      <div><span>Max buy price</span><b>${money(r.max_buy_price)}</b></div>
-      <div><span>List it at</span><b>${money(r.recommended_list_price)}</b></div>
+      <div><span>Max buy price</span><b>${R(r, "max_buy_price")}</b></div>
+      <div><span>List it at</span><b>${R(r, "recommended_list_price")}</b></div>
       <div><span>Best place to sell</span><b>${esc(r.best_platform || "—")}</b></div>
       <div><span>Sells</span><b>${esc(r.sell_speed || "—")}</b></div>
     </div>
-    ${profitRows(r, scan.paid)}
+    ${profitRows(scan)}
+    ${fxNote(r)}
 
     ${r.reasons?.length ? `<h4>Why</h4><ul>${r.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
     ${r.tips?.length ? `<h4>Tips</h4><ul>${r.tips.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
@@ -320,42 +363,54 @@ function renderResult(scan) {
       .map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></li>`).join("")}</ul></details>` : ""}
 
     <div class="edit-grid">
-      <label class="field"><span>Paid $</span>
-        <input data-act="paid" type="number" inputmode="decimal" step="0.01" min="0" value="${scan.paid ?? ""}" placeholder="—" /></label>
+      <label class="field"><span>Paid (${esc(cur())})</span>
+        <input data-act="paid" type="number" inputmode="decimal" step="0.01" min="0" value="${round2(sv(scan, "paid")) ?? ""}" placeholder="—" /></label>
       ${inv ? `
       <label class="field"><span>Status</span>
         <select data-act="status">${INV_STATUSES.map(([v, l]) => `<option value="${v}" ${scan.status === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <label class="field"><span>Sold for $</span>
-        <input data-act="soldFor" type="number" inputmode="decimal" step="0.01" min="0" value="${scan.soldFor ?? ""}" placeholder="—" /></label>` : ""}
+      <label class="field"><span>Sold for (${esc(cur())})</span>
+        <input data-act="soldFor" type="number" inputmode="decimal" step="0.01" min="0" value="${round2(sv(scan, "soldFor")) ?? ""}" placeholder="—" /></label>` : ""}
     </div>
     <label class="field"><span>Notes</span>
       <input data-act="notes" type="text" value="${esc(scan.notes || "")}" placeholder="condition, model #, where it's stored…" /></label>
 
-    ${inv
-      ? `<button class="secondary full" data-act="inv-remove" type="button">Remove from inventory</button>`
-      : `<button class="primary full" data-act="inv-add" type="button">📦 Add to inventory</button>`}
+    ${ctx === "inventory"
+      ? ""
+      : inv
+        ? `<p class="muted small center-text in-inv">📦 In your inventory. Manage it from the Inventory tab.</p>`
+        : `<button class="primary full" data-act="inv-add" type="button">📦 Add to inventory</button>`}
     <div class="modal-foot">
       <span class="muted small">${new Date(scan.createdAt).toLocaleString()}</span>
-      <button class="ghost small danger-text" data-act="delete" type="button">Delete scan</button>
+      ${ctx === "inventory"
+        ? `<button class="ghost small danger-text" data-act="delete-inv" type="button">Delete from inventory</button>`
+        : `<button class="ghost small danger-text" data-act="delete-hist" type="button">Delete from history</button>`}
     </div>
   </article>`;
 }
 
-async function openScan(id) {
+async function openScan(id, ctx = "history") {
   const scan = await getScan(id);
   if (!scan) return;
   if (scan.inInventory === undefined) scan.inInventory = inInventory(scan);
   const body = $("modal-body");
-  body.innerHTML = renderResult(scan);
+  body.innerHTML = renderResult(scan, ctx);
   $("modal").hidden = false;
   document.body.classList.add("no-scroll");
 
   const save = async () => { await saveScan(scan); refreshLists(); updateFeedRow(scan); };
   const numOrNull = (v) => (v === "" ? null : Number(v));
-  body.querySelector('[data-act="paid"]').addEventListener("change", (e) => { scan.paid = numOrNull(e.target.value); save(); });
+  // Inputs are in the display currency: re-base this scan's paid/sold amounts to it before editing.
+  const rebase = () => {
+    if ((scan.currency || "USD") === cur()) return;
+    scan.paid = round2(sv(scan, "paid"));
+    scan.soldFor = round2(sv(scan, "soldFor"));
+    scan.currency = cur();
+  };
+  body.querySelector('[data-act="paid"]').addEventListener("change", (e) => { rebase(); scan.paid = numOrNull(e.target.value); save(); });
   body.querySelector('[data-act="notes"]').addEventListener("change", (e) => { scan.notes = e.target.value.trim(); save(); });
   body.querySelector('[data-act="status"]')?.addEventListener("change", (e) => { scan.status = e.target.value; save(); });
   body.querySelector('[data-act="soldFor"]')?.addEventListener("change", (e) => {
+    rebase();
     scan.soldFor = numOrNull(e.target.value);
     if (scan.soldFor != null) {
       scan.status = "sold";
@@ -365,23 +420,48 @@ async function openScan(id) {
   });
   body.querySelector('[data-act="inv-add"]')?.addEventListener("click", async () => {
     await addToInventory(scan);
-    openScan(scan.id);
+    openScan(scan.id, ctx);
   });
-  body.querySelector('[data-act="inv-remove"]')?.addEventListener("click", async () => {
-    scan.inInventory = false;
-    scan.status = "considering";
-    await save();
-    openScan(scan.id);
-  });
-  body.querySelector('[data-act="delete"]').addEventListener("click", async () => {
-    if (!confirm("Delete this scan?")) return;
-    await deleteScan(scan.id);
-    const job = jobs.get(scan.id);
-    if (job) { job.el.remove(); jobs.delete(scan.id); }
+  body.querySelector('[data-act="delete-inv"]')?.addEventListener("click", async () => {
+    if (!confirm("Delete this item from your inventory? It stays in your scan history.")) return;
+    await removeFromInventory(scan);
     closeModal();
-    refreshLists();
+  });
+  body.querySelector('[data-act="delete-hist"]')?.addEventListener("click", async () => {
+    const msg = inInventory(scan)
+      ? "Delete this scan from history? It stays in your inventory."
+      : "Delete this scan from history?";
+    if (!confirm(msg)) return;
+    await removeFromHistory(scan);
+    closeModal();
   });
 }
+
+// History and inventory are separate lists over the same records:
+// a record is only erased once it's in neither.
+async function removeFromInventory(scan) {
+  scan.inInventory = false;
+  scan.status = "considering";
+  if (scan.hiddenFromHistory) await deleteScan(scan.id);
+  else await saveScan(scan);
+  updateFeedRow(scan);
+  refreshLists();
+}
+
+async function removeFromHistory(scan) {
+  if (inInventory(scan)) {
+    scan.inInventory = true;
+    scan.hiddenFromHistory = true;
+    await saveScan(scan);
+  } else {
+    await deleteScan(scan.id);
+  }
+  const job = jobs.get(scan.id);
+  if (job) { job.el.remove(); jobs.delete(scan.id); }
+  refreshLists();
+}
+
+const historyScans = async () => (await listScans()).filter((s) => !s.hiddenFromHistory);
 
 async function addToInventory(scan) {
   scan.inInventory = true;
@@ -410,7 +490,7 @@ function bindRows(container, onClick = openScan) {
 // ---------- history ----------
 async function renderHistory() {
   const q = $("history-search").value.trim().toLowerCase();
-  const scans = await listScans();
+  const scans = await historyScans();
   const filtered = q
     ? scans.filter((s) => `${s.result.item_name} ${s.result.brand} ${s.result.model} ${s.notes}`.toLowerCase().includes(q))
     : scans;
@@ -422,11 +502,11 @@ async function renderHistory() {
 $("history-search").addEventListener("input", renderHistory);
 
 $("export-btn").addEventListener("click", async () => {
-  const scans = await listScans();
-  const cols = ["date", "item", "brand", "model", "flip_rating", "verdict", "msrp", "ebay_avg_sold", "fb_avg_price", "max_buy_price", "paid", "in_inventory", "status", "sold_for", "notes"];
+  const scans = await historyScans();
+  const cols = ["date", "item", "brand", "model", "flip_rating", "verdict", "msrp", "ebay_avg_sold", "fb_avg_price", "max_buy_price", "price_currency", "paid", "sold_for", "paid_currency", "in_inventory", "status", "notes"];
   const rows = scans.map((s) => {
     const r = s.result;
-    return [new Date(s.createdAt).toISOString(), r.item_name, r.brand, r.model, r.flip_rating, r.verdict, r.msrp, r.ebay_avg_sold, r.fb_avg_price, r.max_buy_price, s.paid, inInventory(s) ? "yes" : "no", inInventory(s) ? statusLabel(s.status) : "", s.soldFor, s.notes];
+    return [new Date(s.createdAt).toISOString(), r.item_name, r.brand, r.model, r.flip_rating, r.verdict, r.msrp, r.ebay_avg_sold, r.fb_avg_price, r.max_buy_price, r.currency || "USD", s.paid, s.soldFor, s.currency || "USD", inInventory(s) ? "yes" : "no", inInventory(s) ? statusLabel(s.status) : "", s.notes];
   });
   const csv = [cols, ...rows].map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
   const a = document.createElement("a");
@@ -450,27 +530,30 @@ async function renderInventory() {
   const items = (await listScans()).filter(inInventory);
   const unsold = items.filter((s) => s.status !== "sold");
   const sold = items.filter((s) => s.status === "sold");
-  const cost = items.reduce((t, s) => t + (s.paid || 0), 0);
-  const estValue = unsold.reduce((t, s) => t + (bestResale(s.result) || 0), 0);
-  const revenue = sold.reduce((t, s) => t + (s.soldFor || 0), 0);
-  const profit = revenue - sold.reduce((t, s) => t + (s.paid || 0), 0);
+  let unconverted = 0;
+  const v = (n, raw) => { if (n == null && raw != null) unconverted++; return n || 0; };
+  const cost = items.reduce((t, s) => t + v(sv(s, "paid"), s.paid), 0);
+  const estValue = unsold.reduce((t, s) => t + v(bestResale(s.result), s.result.ebay_avg_sold ?? s.result.fb_avg_price), 0);
+  const revenue = sold.reduce((t, s) => t + v(sv(s, "soldFor"), s.soldFor), 0);
+  const profit = revenue - sold.reduce((t, s) => t + (sv(s, "paid") || 0), 0);
   $("inv-stats").innerHTML = `
     <div><b>${unsold.length}</b><span>on hand</span></div>
     <div><b>${money(cost)}</b><span>spent</span></div>
     <div><b>${money(estValue)}</b><span>est. value</span></div>
-    <div><b class="${profit >= 0 ? "pos" : "neg"}">${money(profit)}</b><span>profit</span></div>`;
+    <div><b class="${profit >= 0 ? "pos" : "neg"}">${money(profit)}</b><span>profit</span></div>
+    ${unconverted ? `<p class="estimate-note stats-note">Some amounts couldn't be converted to ${esc(cur())} (exchange rates not loaded) and are left out.</p>` : ""}`;
 
   const shown = invFilter === "all" ? items : items.filter((s) => s.status === invFilter);
   $("inv-list").innerHTML = shown.length
     ? shown.map((s) => itemRow(s, { mode: "inventory" })).join("")
     : `<p class="muted center">${items.length ? "Nothing here." : "Your inventory is empty. Add items you bought from your scan history."}</p>`;
-  bindRows($("inv-list"));
+  bindRows($("inv-list"), (id) => openScan(id, "inventory"));
 }
 
 $("inv-add-btn").addEventListener("click", openInventoryPicker);
 
 async function openInventoryPicker() {
-  const candidates = (await listScans()).filter((s) => !inInventory(s));
+  const candidates = (await historyScans()).filter((s) => !inInventory(s));
   const body = $("modal-body");
   body.innerHTML = `
     <div class="card">
@@ -511,6 +594,8 @@ function toast(msg) {
 $("key-input").value = settings.key;
 $("location-input").value = settings.location;
 $("passcode-input").value = settings.passcode;
+$("currency-select").innerHTML = CURRENCIES.map(([c, n]) => `<option value="${c}">${c} — ${n}</option>`).join("");
+$("currency-select").value = cur();
 document.querySelector(`input[name="engine"][value="${settings.engine}"]`).checked = true;
 function syncEngineFields() {
   const claude = document.querySelector('input[name="engine"]:checked').value === "claude";
@@ -524,11 +609,34 @@ $("save-settings").addEventListener("click", () => {
   settings.key = $("key-input").value.trim();
   settings.passcode = $("passcode-input").value.trim();
   settings.location = $("location-input").value.trim();
+  const newCur = $("currency-select").value;
+  if (newCur !== cur()) changeCurrency(newCur);
   $("settings-saved").hidden = false;
   setTimeout(() => ($("settings-saved").hidden = true), 1500);
 });
 $("clear-history").addEventListener("click", async () => {
-  if (!confirm("Delete ALL scan history and inventory? This can't be undone.")) return;
-  await clearScans();
+  if (!confirm("Delete ALL scan history? Items in your inventory are kept. This can't be undone.")) return;
+  for (const s of await listScans()) await removeFromHistory(s);
   refreshLists();
 });
+
+async function changeCurrency(code) {
+  const old = cur();
+  await loadRates();
+  // Carry the remembered bin price over to the new currency (rounded to a whole unit).
+  const converted = convert(settings.binPrice, old, code);
+  if (converted != null) settings.binPrice = Math.round(converted);
+  settings.currency = code;
+  $("bin-price").value = settings.binPrice;
+  $("bin-symbol").textContent = currencySymbol(code);
+  $("bin-code").textContent = code;
+  rerenderAll();
+}
+
+function rerenderAll() {
+  for (const job of jobs.values()) if (job.scan) renderDone(job);
+  refreshLists();
+}
+
+// Fetch exchange rates in the background (cached 12h), then refresh anything already on screen.
+loadRates().then(rerenderAll);

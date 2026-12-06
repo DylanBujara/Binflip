@@ -18,8 +18,11 @@ Given photos of an item, do this:
 
 If you cannot identify the item confidently, give your best guess, lower identification_confidence, and say what photo (label, model number, box) would help.
 
-Finish your reply with ONE fenced \`\`\`json block containing exactly this shape (numbers in USD, use null when truly unknown; do NOT include the // comments):
+Currency: the user names a currency in their message. Report EVERY price (MSRP, eBay, Facebook, list price, max buy price) in that currency so they can be compared directly. Prefer listings from the user's country (e.g. eBay.ca, eBay.co.uk); when a source is in a different currency (e.g. eBay.com in USD), convert it at the current exchange rate before averaging, and mention the conversion in ebay_note / fb_note.
+
+Finish your reply with ONE fenced \`\`\`json block containing exactly this shape (numbers in the user's currency, use null when truly unknown; do NOT include the // comments):
 {
+  "currency": string,                      // ISO code of the currency all prices are in, e.g. "CAD"
   "item_name": string,
   "brand": string | null,
   "model": string | null,
@@ -52,7 +55,7 @@ Finish your reply with ONE fenced \`\`\`json block containing exactly this shape
  * Analyze item photos. `images` is an array of { mediaType, base64 }.
  * `onStatus` receives short human-readable progress strings.
  */
-export async function analyzeItem({ apiKey, images, paidPrice, notes, location, onStatus = () => {} }) {
+export async function analyzeItem({ apiKey, images, paidPrice, notes, location, currency = "USD", onStatus = () => {} }) {
   const client = new Anthropic({
     apiKey,
     // The key belongs to the person using the app and lives only on their device.
@@ -60,7 +63,8 @@ export async function analyzeItem({ apiKey, images, paidPrice, notes, location, 
   });
 
   const details = [
-    paidPrice != null && paidPrice !== "" ? `Bin price I'd pay: $${Number(paidPrice).toFixed(2)}` : "Bin price: not given",
+    `Currency: report EVERY price in ${currency}.`,
+    paidPrice != null && paidPrice !== "" ? `Bin price I'd pay: ${Number(paidPrice).toFixed(2)} ${currency}` : "Bin price: not given",
     notes ? `My notes: ${notes}` : null,
     location ? `My area (for Facebook Marketplace): ${location}` : null,
   ]
@@ -132,6 +136,8 @@ export async function analyzeItem({ apiKey, images, paidPrice, notes, location, 
     throw new Error("Couldn't read the result. Try again or retake the photo.");
   }
 
+  // The model is asked to put the currency it used in the JSON; trust it only if it's a real code.
+  data.currency = /^[A-Z]{3}$/.test(data.currency || "") ? data.currency : currency;
   data.sources = collectSources(final.content);
   return data;
 }

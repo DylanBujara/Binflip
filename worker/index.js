@@ -1,5 +1,6 @@
 // Cloudflare Worker entry: serves the built app from ./dist and handles the AI API.
 import { onRequestPost as analyze } from "./analyze.js";
+import { handleRates } from "./rates.js";
 
 export default {
   async fetch(request, env, ctx) {
@@ -13,6 +14,7 @@ export default {
       }
       return analyze({ request, env, ctx });
     }
+    if (url.pathname === "/api/rates") return handleRates(request, ctx);
     // Everything else is the static app (index.html, JS, CSS, icons).
     return env.ASSETS.fetch(request);
   },
