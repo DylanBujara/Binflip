@@ -14,3 +14,7 @@ run_worker_first = ["/api/*"]
 # Free Workers AI, available to worker/analyze.js as env.AI
 [ai]
 binding = "AI"
+
+# Build the app before every deploy, so it works even if the dashboard has no build command.
+[build]
+command = "npm run build"
