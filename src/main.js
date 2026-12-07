@@ -1,6 +1,8 @@
 import "./style.css";
 import { analyzeWithCloudflare } from "./cloudflare.js";
 import { saveScan, listScans, deleteScan, getScan } from "./db.js";
+import { findBarcode } from "./barcode.js";
+import { lookupUpc, lookupMarket, marketStatus, productHint, ebaySoldUrl, terapeakUrl } from "./market.js";
 import { CURRENCIES, isCurrency, loadRates, ratesInfo, convert, formatMoney, currencySymbol } from "./currency.js";
 
 const $ = (id) => document.getElementById(id);
@@ -76,6 +78,7 @@ $("settings-btn").addEventListener("click", () => showView(currentView === "sett
 
 function showView(name) {
   currentView = name;
+  if (name === "settings") renderMarketStatus();
   document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
   if (name === "history") renderHistory();
@@ -170,12 +173,25 @@ async function runJob(job) {
     if (engine === "claude" && !settings.key) {
       throw new Error("Add your Anthropic API key in Settings, or switch to the free Cloudflare engine.");
     }
+    // 1) Barcode in any photo? Look it up for the exact product and real store prices (free, no account).
+    if (job.barcode === undefined) {
+      renderPending(job, "Reading barcode…");
+      job.barcode = await findBarcode(job.photos.map((p) => p.img));
+    }
+    if (job.barcode && job.upc === undefined) {
+      renderPending(job, "Looking up barcode…");
+      job.upc = await lookupUpc(job.barcode, settings.passcode);
+    }
+    const hint = productHint(job.barcode, job.upc);
+
+    // 2) AI identifies the item and rates the flip.
+    renderPending(job, "Identifying item…");
     const common = { images: job.photos, location: settings.location, onStatus: (s) => renderPending(job, s) };
     let result;
     if (engine === "claude") {
       // Claude searches live listings and reports every price in your currency.
       const { analyzeItem } = await import("./analyze.js"); // loaded only when needed
-      result = await analyzeItem({ ...common, apiKey: settings.key, paidPrice: job.paid, currency: job.currency, notes: "" });
+      result = await analyzeItem({ ...common, apiKey: settings.key, paidPrice: job.paid, currency: job.currency, notes: hint });
       result.engine = "claude";
     } else {
       // The free model prices in USD; give it the bin price in USD so its rating compares like with like.
@@ -184,10 +200,22 @@ async function runJob(job) {
       result = await analyzeWithCloudflare({
         ...common,
         paidPrice: paidUsd == null ? null : round2(paidUsd),
-        notes: paidUsd == null && job.paid != null ? `Bin price: ${job.paid} ${job.currency}` : "",
+        notes: [paidUsd == null && job.paid != null ? `Bin price: ${job.paid} ${job.currency}` : "", hint].filter(Boolean).join("\n"),
         passcode: settings.passcode,
       });
     }
+
+    // 3) Live eBay listings (only once eBay keys are added to the Worker; skipped otherwise).
+    renderPending(job, "Checking live market…");
+    const market = await lookupMarket({
+      q: result.ebay_search_query || result.item_name,
+      gtin: job.barcode,
+      currency: job.currency,
+      passcode: settings.passcode,
+    });
+    result.barcode = job.barcode || null;
+    result.upc = job.upc || null;
+    result.market = market;
     if (!isCurrency(result.currency) && !/^[A-Z]{3}$/.test(result.currency || "")) result.currency = engine === "claude" ? job.currency : "USD";
     const scan = {
       id: job.id,
@@ -271,7 +299,7 @@ function itemRow(s, { mode = "scan" } = {}) {
     line2 = `MSRP ${R(r, "msrp")} · eBay ${R(r, "ebay_avg_sold")} · FB ${R(r, "fb_avg_price")}`;
     line3 = `<span class="verdict ${cls}">${esc(r.verdict || "")}</span>${s.paid != null ? ` · paid ${S(s, "paid")}` : ""}${
       mode === "history" ? ` · ${new Date(s.createdAt).toLocaleDateString()}` : ""
-    }${inInventory(s) ? ` · 📦` : ""}`;
+    }${r.barcode ? ` · 🏷️` : ""}${inInventory(s) ? ` · 📦` : ""}`;
   }
   return `<button class="feed-row" data-id="${s.id}" type="button">
       <img src="${s.thumb}" alt="" loading="lazy">
@@ -309,6 +337,55 @@ function fxNote(r) {
   if (toCur(1, from) == null) return `<p class="estimate-note">ⓘ Couldn't load exchange rates, so prices are shown in ${esc(from)}. They'll convert to ${esc(cur())} once you're online.</p>`;
   return `<p class="muted small">Prices converted from ${esc(from)} to ${esc(cur())}${info?.date ? ` at the ${esc(info.date)} exchange rate` : ""}.</p>`;
 }
+// Real market data next to the AI's estimate: barcode store prices and live eBay listings.
+const CONDITION_LABEL = { new: "New", open_box: "Open box", refurbished: "Refurbished", used: "Used" };
+function marketSection(r) {
+  const parts = [];
+  if (r.barcode) {
+    const u = r.upc;
+    const rt = u?.retail;
+    parts.push(`<div class="mkt-block">
+      <div class="mkt-title">🏷️ Barcode ${esc(r.barcode)}</div>
+      ${u?.title ? `<div class="small">${esc(u.title)}</div>` : `<div class="muted small">Not found in the free product database.</div>`}
+      ${rt?.count ? `<div class="mkt-row"><span>Store prices now (new)</span><b>${moneyFrom(rt.low, "USD")} – ${moneyFrom(rt.high, "USD")}</b></div>
+        <div class="mkt-row"><span>Median of ${rt.count} store offer${rt.count === 1 ? "" : "s"}</span><b>${moneyFrom(rt.median, "USD")}</b></div>` : ""}
+      ${rt?.list_price ? `<div class="mkt-row"><span>List price</span><b>${moneyFrom(rt.list_price, "USD")}</b></div>` : ""}
+      ${rt?.stores?.length ? `<div class="muted small">${esc(rt.stores.join(", "))}</div>` : ""}
+    </div>`);
+  }
+  const m = r.market;
+  if (m?.groups) {
+    const rows = ["used", "open_box", "refurbished", "new"]
+      .filter((g) => m.groups[g])
+      .map((g) => {
+        const x = m.groups[g];
+        return `<div class="mkt-row"><span>${CONDITION_LABEL[g]} · ${x.count} listing${x.count === 1 ? "" : "s"}</span><b>${moneyFrom(x.median, m.currency)}</b></div>
+          <div class="mkt-sub muted small">middle half ${moneyFrom(x.low, m.currency)} – ${moneyFrom(x.high, m.currency)}</div>`;
+      })
+      .join("");
+    parts.push(`<div class="mkt-block">
+      <div class="mkt-title">📈 eBay listed now <span class="muted small">(live, ${esc(m.marketplace)}${m.matched_by === "barcode" ? ", exact barcode match" : ""})</span></div>
+      ${rows}
+      <div class="muted small">Asking prices (median) — items usually sell for somewhat less. <a href="${esc(m.url)}" target="_blank" rel="noopener">See listings ↗</a></div>
+      ${marketCheck(r)}
+    </div>`);
+  }
+  return parts.length ? `<h4>Market data</h4>${parts.join("")}` : "";
+}
+
+/** Flag when the AI's eBay estimate disagrees a lot with live listings. */
+function marketCheck(r) {
+  const ai = rv(r, "ebay_avg_sold");
+  const g = r.market.groups;
+  const wantsNew = /new|sealed|unopened/i.test(r.condition_assumed || "") && !/like new/i.test(r.condition_assumed || "");
+  const pick = (wantsNew ? g.new || g.open_box : g.used || g.open_box || g.refurbished) || g.used || g.new || g.open_box || g.refurbished;
+  const live = pick ? toCur(pick.median, r.market.currency) : null;
+  if (ai == null || live == null || live <= 0) return "";
+  if (ai > live * 1.3) return `<p class="estimate-note">⚠️ The AI's eBay estimate (${money(ai)}) is well above what similar items are listed for right now (${money(live)}). Trust the live number.</p>`;
+  if (ai < live * 0.6) return `<p class="estimate-note">ⓘ Live listings (${money(live)}) are well above the AI's estimate (${money(ai)}). Check sold prices — this could be a better flip than rated.</p>`;
+  return `<p class="muted small">✓ Live listings agree with the AI's estimate.</p>`;
+}
+
 const range = (r, lo, hi) => (r[lo] == null && r[hi] == null ? "" : `<div class="range">${R(r, lo)} – ${R(r, hi)}</div>`);
 
 function renderResult(scan, ctx = "history") {
@@ -349,14 +426,17 @@ function renderResult(scan, ctx = "history") {
     </div>
     ${profitRows(scan)}
     ${fxNote(r)}
+    ${marketSection(r)}
 
     ${r.reasons?.length ? `<h4>Why</h4><ul>${r.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
     ${r.tips?.length ? `<h4>Tips</h4><ul>${r.tips.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
     ${r.better_photo_hint ? `<p class="hint">📸 ${esc(r.better_photo_hint)}</p>` : ""}
-    ${r.engine === "cloudflare" ? `<p class="estimate-note">ⓘ Prices are AI estimates (Cloudflare free AI, no live search). Tap “eBay sold listings” to confirm before buying.</p>` : ""}
+    ${r.engine === "cloudflare" && !r.market ? `<p class="estimate-note">ⓘ eBay/FB prices are AI estimates (Cloudflare free AI, no live search). Tap “eBay sold listings” to confirm before buying.</p>` : ""}
 
     <div class="links">
-      <a href="https://www.ebay.com/sch/i.html?_nkw=${q}&LH_Sold=1&LH_Complete=1" target="_blank" rel="noopener">eBay sold listings ↗</a>
+      <a href="${ebaySoldUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">eBay sold listings ↗</a>
+      ${r.barcode ? `<a href="${ebaySoldUrl(r.barcode, cur())}" target="_blank" rel="noopener">eBay sold by barcode ↗</a>` : ""}
+      <a href="${terapeakUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">Terapeak sold data ↗</a>
       <a href="https://www.facebook.com/marketplace/search/?query=${q}" target="_blank" rel="noopener">FB Marketplace ↗</a>
     </div>
     ${r.sources?.length ? `<details class="sources"><summary>Sources (${r.sources.length})</summary><ul>${r.sources
@@ -503,10 +583,10 @@ $("history-search").addEventListener("input", renderHistory);
 
 $("export-btn").addEventListener("click", async () => {
   const scans = await historyScans();
-  const cols = ["date", "item", "brand", "model", "flip_rating", "verdict", "msrp", "ebay_avg_sold", "fb_avg_price", "max_buy_price", "price_currency", "paid", "sold_for", "paid_currency", "in_inventory", "status", "notes"];
+  const cols = ["date", "item", "brand", "model", "flip_rating", "verdict", "msrp", "ebay_avg_sold", "fb_avg_price", "max_buy_price", "price_currency", "barcode", "paid", "sold_for", "paid_currency", "in_inventory", "status", "notes"];
   const rows = scans.map((s) => {
     const r = s.result;
-    return [new Date(s.createdAt).toISOString(), r.item_name, r.brand, r.model, r.flip_rating, r.verdict, r.msrp, r.ebay_avg_sold, r.fb_avg_price, r.max_buy_price, r.currency || "USD", s.paid, s.soldFor, s.currency || "USD", inInventory(s) ? "yes" : "no", inInventory(s) ? statusLabel(s.status) : "", s.notes];
+    return [new Date(s.createdAt).toISOString(), r.item_name, r.brand, r.model, r.flip_rating, r.verdict, r.msrp, r.ebay_avg_sold, r.fb_avg_price, r.max_buy_price, r.currency || "USD", r.barcode || "", s.paid, s.soldFor, s.currency || "USD", inInventory(s) ? "yes" : "no", inInventory(s) ? statusLabel(s.status) : "", s.notes];
   });
   const csv = [cols, ...rows].map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
   const a = document.createElement("a");
@@ -640,3 +720,21 @@ function rerenderAll() {
 
 // Fetch exchange rates in the background (cached 12h), then refresh anything already on screen.
 loadRates().then(rerenderAll);
+
+async function renderMarketStatus() {
+  const el = $("market-status");
+  el.innerHTML = `<div class="ms-row"><span>✅</span><div><b>Barcode lookup — on (free)</b><div class="muted small">Any UPC/EAN barcode in your photos is read automatically and looked up for the exact product and current store prices.</div></div></div>
+    <div class="ms-row" id="ebay-status"><span class="spinner"></span><div class="muted small">Checking live eBay prices…</div></div>`;
+  const enabled = await marketStatus();
+  const box = $("ebay-status");
+  if (!box) return;
+  if (enabled) {
+    box.innerHTML = `<span>✅</span><div><b>Live eBay prices — connected</b><div class="muted small">Every scan also shows what the item is listed for on eBay right now, by condition.</div></div>`;
+  } else if (enabled === false) {
+    box.innerHTML = `<span>⚪</span><div><b>Live eBay prices — not connected</b><div class="muted small">Optional and free: create an eBay developer account at developer.ebay.com, then add your production
+      <b>App ID</b> and <b>Cert ID</b> as secrets named <code>EBAY_CLIENT_ID</code> and <code>EBAY_CLIENT_SECRET</code> in Cloudflare
+      (your Worker → Settings → Variables and Secrets). It switches on automatically.</div></div>`;
+  } else {
+    box.innerHTML = `<span>⚪</span><div class="muted small">Live eBay status is only available on the deployed site.</div>`;
+  }
+}

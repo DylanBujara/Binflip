@@ -162,3 +162,14 @@ button { font: inherit; cursor: pointer; }
 .tab:focus-visible, .chip:focus-visible, .feed-row:focus-visible { outline: 2px solid var(--accent); }
 .stats-note { grid-column: 1 / -1; margin: 0; }
 .code-tag { font-size: .72rem; font-weight: 700; color: var(--muted); background: var(--card2); border-radius: 6px; padding: 1px 6px; margin-left: 4px; }
+
+.mkt-block { background: var(--card2); border-radius: 10px; padding: 10px 12px; margin-top: 8px; display: grid; gap: 4px; }
+.mkt-title { font-weight: 700; }
+.mkt-row { display: flex; justify-content: space-between; gap: 10px; font-size: .9rem; }
+.mkt-row span { color: var(--muted); }
+.mkt-sub { margin-top: -4px; text-align: right; }
+.mkt-block .estimate-note { margin: 4px 0 0; }
+.market-status { display: grid; gap: 10px; background: var(--card); border-radius: 10px; padding: 10px 12px; }
+.ms-row { display: flex; gap: 10px; align-items: flex-start; }
+.ms-row code { font-size: .78rem; background: var(--card2); padding: 0 4px; border-radius: 4px; }
+.links { row-gap: 8px; }

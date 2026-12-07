@@ -26,6 +26,20 @@ Worker for the AI. You pick the AI engine in **Settings**:
 - Claude engine: the API key is kept only in the browser's local storage on your device and sent only to api.anthropic.com.
 - History (photos + results) is stored in the browser's IndexedDB on your device.
 
+## Market data (beyond the AI's estimate)
+
+- **Barcode lookup (free, on by default):** every photo is checked for a UPC/EAN barcode
+  (built-in reader on Android, bundled WebAssembly reader elsewhere). A found barcode is looked up
+  in the UPCitemdb free tier (`/api/upc`) for the exact product name and current US store prices, which
+  are passed to the AI and shown on the result. The free tier is rate limited per day; lookups fail quietly.
+- **Live eBay listings (optional, free eBay developer account):** add `EBAY_CLIENT_ID` (App ID) and
+  `EBAY_CLIENT_SECRET` (Cert ID) from developer.ebay.com as secrets on the Worker. `/api/market` then
+  uses the official Browse API to get current listing prices (by barcode, else by the AI's search phrase)
+  on the eBay site for your currency, grouped by condition with outliers and for-parts listings removed,
+  and flags when the AI's estimate disagrees with the live numbers. These are asking prices, not sold prices.
+- **Sold prices:** each result links to eBay sold listings (by name and by barcode) and Terapeak.
+- Facebook Marketplace has no public API, so FB prices remain AI estimates.
+
 ## Run it
 
 ```bash

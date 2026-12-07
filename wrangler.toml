@@ -3,6 +3,8 @@
 name = "binflipper"
 main = "worker/index.js"
 compatibility_date = "2026-12-01"
+# Keep variables added in the dashboard (e.g. APP_PASSCODE) when deploying from Git.
+keep_vars = true
 
 # The built app (npm run build -> dist/) is served as static assets.
 [assets]
