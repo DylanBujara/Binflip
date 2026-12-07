@@ -2,11 +2,11 @@ import "./style.css";
 import { analyzeWithCloudflare } from "./cloudflare.js";
 import { saveScan, listScans, deleteScan, getScan } from "./db.js";
 import { findBarcode } from "./barcode.js";
+import { flipScore, EBAY_FEE, ASKING_TO_SOLD, TARGET_MULTIPLE } from "./flip.js";
 import { lookupUpc, lookupMarket, marketStatus, productHint, ebaySoldUrl, terapeakUrl } from "./market.js";
 import { CURRENCIES, isCurrency, loadRates, ratesInfo, convert, formatMoney, currencySymbol } from "./currency.js";
 
 const $ = (id) => document.getElementById(id);
-const EBAY_FEE = 0.136; // approx. final value fee + per-order fee for most categories
 const DEFAULT_BIN_PRICE = 20;
 
 const settings = {
@@ -56,9 +56,21 @@ const R = (r, f) => moneyFrom(r[f], r.currency);
 const S = (s, f) => moneyFrom(s[f], s.currency);
 const round2 = (n) => (n == null ? null : Math.round(n * 100) / 100);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const ratingOf = (r) => Number(r?.flip_rating) || 0;
-const fmtRating = (n) => n.toFixed(n % 1 ? 1 : 0);
+// The flip rating is worked out here from your cost and the resale prices (see flip.js),
+// so it always follows the same return-on-investment scale and updates when you edit what you paid.
+function flipOf(scan) {
+  const r = scan.result;
+  return flipScore({
+    cost: sv(scan, "paid"),
+    ebay: rv(r, "ebay_avg_sold"),
+    fb: rv(r, "fb_avg_price"),
+    liveEbay: r.market ? liveMedian(r) : null,
+  });
+}
+const fmtMultiple = (m) => (m == null ? "—" : m === Infinity ? "free" : `${m.toFixed(1)}×`);
+const fmtRating = (n) => (n == null ? "?" : n.toFixed(n % 1 ? 1 : 0));
 function ratingClass(r) {
+  if (r == null) return "none";
   if (r >= 7) return "good";
   if (r >= 4.5) return "ok";
   return "bad";
@@ -288,7 +300,8 @@ function renderDone(job) {
 /** Compact, glanceable row used in the scan feed, history and inventory. */
 function itemRow(s, { mode = "scan" } = {}) {
   const r = s.result;
-  const rating = ratingOf(r);
+  const flip = flipOf(s);
+  const rating = flip.rating;
   const cls = ratingClass(rating);
   let line2;
   let line3;
@@ -297,7 +310,7 @@ function itemRow(s, { mode = "scan" } = {}) {
     line3 = `<span class="status-chip st-${esc(s.status)}">${esc(statusLabel(s.status))}</span>`;
   } else {
     line2 = `MSRP ${R(r, "msrp")} · eBay ${R(r, "ebay_avg_sold")} · FB ${R(r, "fb_avg_price")}`;
-    line3 = `<span class="verdict ${cls}">${esc(r.verdict || "")}</span>${s.paid != null ? ` · paid ${S(s, "paid")}` : ""}${
+    line3 = `<span class="verdict ${cls}">${esc(flip.verdict)}</span>${flip.multiple != null ? ` · ${fmtMultiple(flip.multiple)}` : ""}${s.paid != null ? ` · paid ${S(s, "paid")}` : ""}${
       mode === "history" ? ` · ${new Date(s.createdAt).toLocaleDateString()}` : ""
     }${r.barcode ? ` · 🏷️` : ""}${inInventory(s) ? ` · 📦` : ""}`;
   }
@@ -318,14 +331,13 @@ function profitRows(scan) {
   const paid = sv(scan, "paid");
   if (paid == null) return "";
   const rows = [];
-  const ebay = rv(r, "ebay_avg_sold");
-  const fb = rv(r, "fb_avg_price");
-  if (ebay != null) {
-    const net = ebay * (1 - EBAY_FEE) - paid;
-    rows.push(`<div class="profit ${net >= 0 ? "pos" : "neg"}"><span>eBay profit (after ~13.6% fees, before shipping)</span><b>${money(net)}</b></div>`);
+  const flip = flipOf(scan);
+  if (flip.ebayNet != null) {
+    const net = flip.ebayNet - paid;
+    rows.push(`<div class="profit ${net >= 0 ? "pos" : "neg"}"><span>eBay profit (after ~13.6% fees, before shipping${flip.usedLive ? ", from live listings" : ""})</span><b>${money(net)}</b></div>`);
   }
-  if (fb != null) {
-    const net = fb - paid;
+  if (flip.fbNet != null) {
+    const net = flip.fbNet - paid;
     rows.push(`<div class="profit ${net >= 0 ? "pos" : "neg"}"><span>FB Marketplace profit (local, no fees)</span><b>${money(net)}</b></div>`);
   }
   return rows.join("");
@@ -374,23 +386,48 @@ function marketSection(r) {
 }
 
 /** Flag when the AI's eBay estimate disagrees a lot with live listings. */
-function marketCheck(r) {
-  const ai = rv(r, "ebay_avg_sold");
-  const g = r.market.groups;
+/** Live eBay median for the item's likely condition, in the display currency. */
+function liveMedian(r) {
+  const g = r.market?.groups;
+  if (!g) return null;
   const wantsNew = /new|sealed|unopened/i.test(r.condition_assumed || "") && !/like new/i.test(r.condition_assumed || "");
   const pick = (wantsNew ? g.new || g.open_box : g.used || g.open_box || g.refurbished) || g.used || g.new || g.open_box || g.refurbished;
-  const live = pick ? toCur(pick.median, r.market.currency) : null;
+  return pick ? toCur(pick.median, r.market.currency) : null;
+}
+
+function marketCheck(r) {
+  const ai = rv(r, "ebay_avg_sold");
+  const live = liveMedian(r);
   if (ai == null || live == null || live <= 0) return "";
-  if (ai > live * 1.3) return `<p class="estimate-note">⚠️ The AI's eBay estimate (${money(ai)}) is well above what similar items are listed for right now (${money(live)}). Trust the live number.</p>`;
+  if (ai > live * 1.3) return `<p class="estimate-note">⚠️ The AI's eBay estimate (${money(ai)}) is well above what similar items are listed for right now (${money(live)}). The flip rating uses the live number.</p>`;
   if (ai < live * 0.6) return `<p class="estimate-note">ⓘ Live listings (${money(live)}) are well above the AI's estimate (${money(ai)}). Check sold prices — this could be a better flip than rated.</p>`;
   return `<p class="muted small">✓ Live listings agree with the AI's estimate.</p>`;
+}
+
+function ratingExplainer(f) {
+  if (f.rating == null) return `<p class="muted small">No resale prices found, so there's no flip rating. Check the sold listings below.</p>`;
+  const basis = f.channel === "eBay"
+    ? `eBay ${f.usedLive ? `live listings × ${ASKING_TO_SOLD} (asking → sold)` : "sold estimate"} after ~${Math.round(EBAY_FEE * 1000) / 10}% fees`
+    : "Facebook Marketplace (local, no fees)";
+  return `<details class="rating-why"><summary>Why ${fmtRating(f.rating)}/10? Best payout ${money(f.payout)} = ${fmtMultiple(f.multiple)} your cost</summary>
+    <p class="small">Payout uses the better channel: ${basis}.</p>
+    <table class="scale">
+      <tr><td>≤ 1× (break even or loss)</td><td>1</td></tr>
+      <tr><td>1× – 2.5×</td><td>1 → 7.5</td></tr>
+      <tr><td>2.5× – 3×</td><td>8</td></tr>
+      <tr><td>3× – 4× / 4× – 5×</td><td>9 / 9.5</td></tr>
+      <tr><td>5× or more</td><td>10</td></tr>
+    </table>
+    <p class="muted small">Max buy price is what still gets you ${TARGET_MULTIPLE}× (an 8/10).</p>
+  </details>`;
 }
 
 const range = (r, lo, hi) => (r[lo] == null && r[hi] == null ? "" : `<div class="range">${R(r, lo)} – ${R(r, hi)}</div>`);
 
 function renderResult(scan, ctx = "history") {
   const r = scan.result;
-  const rating = ratingOf(r);
+  const flip = flipOf(scan);
+  const rating = flip.rating;
   const cls = ratingClass(rating);
   const q = encodeURIComponent(r.ebay_search_query || r.item_name);
   const conf = Math.round((Number(r.identification_confidence) || 0) * 100);
@@ -405,7 +442,7 @@ function renderResult(scan, ctx = "history") {
         <div class="gauge-sub">/10</div>
       </div>
       <div class="result-title">
-        <div class="verdict ${cls}">${esc(r.verdict || "")}</div>
+        <div class="verdict ${cls}">${esc(flip.verdict)}${flip.multiple != null ? ` · ${fmtMultiple(flip.multiple)} your cost` : ""}</div>
         <h3>${esc(r.item_name)}</h3>
         <div class="muted small">${esc([r.brand, r.model, r.category].filter(Boolean).join(" · "))}</div>
         <div class="muted small">ID confidence ${conf}% · ${esc(r.condition_assumed || "")}</div>
@@ -419,12 +456,13 @@ function renderResult(scan, ctx = "history") {
     </div>
 
     <div class="kv">
-      <div><span>Max buy price</span><b>${R(r, "max_buy_price")}</b></div>
+      <div><span>Max buy price (for 8/10)</span><b>${money(flip.maxBuy)}</b></div>
       <div><span>List it at</span><b>${R(r, "recommended_list_price")}</b></div>
       <div><span>Best place to sell</span><b>${esc(r.best_platform || "—")}</b></div>
       <div><span>Sells</span><b>${esc(r.sell_speed || "—")}</b></div>
     </div>
     ${profitRows(scan)}
+    ${ratingExplainer(flip)}
     ${fxNote(r)}
     ${marketSection(r)}
 
@@ -583,10 +621,11 @@ $("history-search").addEventListener("input", renderHistory);
 
 $("export-btn").addEventListener("click", async () => {
   const scans = await historyScans();
-  const cols = ["date", "item", "brand", "model", "flip_rating", "verdict", "msrp", "ebay_avg_sold", "fb_avg_price", "max_buy_price", "price_currency", "barcode", "paid", "sold_for", "paid_currency", "in_inventory", "status", "notes"];
+  const cols = ["date", "item", "brand", "model", "flip_rating", "verdict", "return_multiple", "msrp", "ebay_avg_sold", "fb_avg_price", "max_buy_price_display_currency", "price_currency", "barcode", "paid", "sold_for", "paid_currency", "in_inventory", "status", "notes"];
   const rows = scans.map((s) => {
     const r = s.result;
-    return [new Date(s.createdAt).toISOString(), r.item_name, r.brand, r.model, r.flip_rating, r.verdict, r.msrp, r.ebay_avg_sold, r.fb_avg_price, r.max_buy_price, r.currency || "USD", r.barcode || "", s.paid, s.soldFor, s.currency || "USD", inInventory(s) ? "yes" : "no", inInventory(s) ? statusLabel(s.status) : "", s.notes];
+    const f = flipOf(s);
+    return [new Date(s.createdAt).toISOString(), r.item_name, r.brand, r.model, f.rating, f.verdict, f.multiple == null ? "" : f.multiple === Infinity ? "free" : f.multiple.toFixed(2), r.msrp, r.ebay_avg_sold, r.fb_avg_price, f.maxBuy == null ? "" : round2(f.maxBuy), r.currency || "USD", r.barcode || "", s.paid, s.soldFor, s.currency || "USD", inInventory(s) ? "yes" : "no", inInventory(s) ? statusLabel(s.status) : "", s.notes];
   });
   const csv = [cols, ...rows].map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
   const a = document.createElement("a");

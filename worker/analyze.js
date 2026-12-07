@@ -15,8 +15,7 @@ Then, from your own knowledge of US retail and resale prices (you have no intern
 - Typical Facebook Marketplace prices.
 Be realistic and a little conservative: used/opened liquidation items usually sell for 30-60% of MSRP, less for low-demand items. If unsure of the exact model, base prices on the most likely match and lower identification_confidence.
 
-Rate the flip from 1-10 weighing resale price vs. bin price paid (if given), eBay fees (~13.6% + shipping for bulky items), how fast it sells, item size/shipping hassle, and return/defect risk typical of liquidation stock. 10 = grab it now, big margin, sells fast. 5 = thin or uncertain margin. 1 = leave it. If no bin price is given, assume a typical bin-store price for that kind of item ($3-$15) and say so in reasons.
-max_buy_price = the most to pay to keep roughly a 2x return after fees.
+Flip rating scale (the app recalculates it with this exact formula, so stay consistent): return multiple = best payout ÷ bin price, where payout = the better of eBay sold price after ~13.6% fees and the Facebook Marketplace price. ≤1× (break even or loss) = 1; 1×–2.5× rises evenly from 1 to 7.5; 2.5×–3× = 8; 3×–4× = 9; 4×–5× = 9.5; 5× or more = 10. max_buy_price = payout ÷ 2.5 (the most to pay for an 8/10). Mention sell speed, size/shipping hassle and liquidation risks (missing parts, opened box) in reasons.
 verdict: "FLIP" for rating >= 7, "MAYBE" for 4.5-6.5, "PASS" below.
 If a clearer photo (label, model number, box) would help, say which in better_photo_hint, else null.
 

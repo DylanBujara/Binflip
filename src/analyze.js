@@ -11,10 +11,7 @@ Given photos of an item, do this:
    - eBay SOLD / completed listing prices (not asking prices) for the same item in similar condition.
    - Facebook Marketplace asking prices (and any other used-market prices you can find if FB is not indexed). Prefer the user's area if given.
    Keep searches efficient: a few targeted queries are enough.
-3. Rate the flip from 1-10, weighing: realistic resale price vs. the bin price paid (if given), eBay fees (~13.6% + shipping cost for bulky items), how fast it sells, item size/shipping hassle, and return/defect risk typical of liquidation stock (missing parts, opened box).
-   10 = grab it now, big margin, sells fast. 5 = thin or uncertain margin. 1 = leave it.
-   If no bin price is given, assume a typical bin-store price for that kind of item (usually $3-$15) and say so in the reasons.
-4. Suggest the maximum you should pay to keep roughly a 2x return after fees.
+3. Flip rating scale (the app recalculates it with this exact formula, so stay consistent): return multiple = best payout ÷ bin price, where payout = the better of eBay sold price after ~13.6% fees and the Facebook Marketplace price. ≤1× (break even or loss) = 1; 1×–2.5× rises evenly from 1 to 7.5; 2.5×–3× = 8; 3×–4× = 9; 4×–5× = 9.5; 5× or more = 10. max_buy_price = payout ÷ 2.5 (the most to pay for an 8/10). Mention sell speed, size/shipping hassle and liquidation risks (missing parts, opened box) in reasons.
 
 If you cannot identify the item confidently, give your best guess, lower identification_confidence, and say what photo (label, model number, box) would help.
 

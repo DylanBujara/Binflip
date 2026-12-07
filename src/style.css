@@ -173,3 +173,11 @@ button { font: inherit; cursor: pointer; }
 .ms-row { display: flex; gap: 10px; align-items: flex-start; }
 .ms-row code { font-size: .78rem; background: var(--card2); padding: 0 4px; border-radius: 4px; }
 .links { row-gap: 8px; }
+
+.rating-why { margin-top: 8px; background: var(--card2); border-radius: 8px; padding: 8px 10px; font-size: .88rem; }
+.rating-why summary { cursor: pointer; font-weight: 600; }
+.scale { width: 100%; border-collapse: collapse; font-size: .85rem; margin: 4px 0; }
+.scale td { padding: 3px 0; border-bottom: 1px solid var(--card); }
+.scale td:last-child { text-align: right; font-weight: 700; }
+.pill.none, .verdict.none { color: var(--muted); }
+.gauge.none { border-color: #334155; }
