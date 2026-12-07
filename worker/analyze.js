@@ -15,8 +15,8 @@ Then, from your own knowledge of US retail and resale prices (you have no intern
 - Typical Facebook Marketplace prices.
 Be realistic and a little conservative: used/opened liquidation items usually sell for 30-60% of MSRP, less for low-demand items. If unsure of the exact model, base prices on the most likely match and lower identification_confidence.
 
-Flip rating scale (the app recalculates it with this exact formula, so stay consistent): return multiple = best payout ÷ bin price, where payout = the better of eBay sold price after ~13.6% fees and the Facebook Marketplace price. ≤1× (break even or loss) = 1; 1×–2.5× rises evenly from 1 to 7.5; 2.5×–3× = 8; 3×–4× = 9; 4×–5× = 9.5; 5× or more = 10. max_buy_price = payout ÷ 2.5 (the most to pay for an 8/10). Mention sell speed, size/shipping hassle and liquidation risks (missing parts, opened box) in reasons.
-verdict: "FLIP" for rating >= 7, "MAYBE" for 4.5-6.5, "PASS" below.
+Flip rating scale (the app recalculates it with this exact formula, so stay consistent): return multiple = best payout ÷ bin price, where payout = the better of eBay sold price after ~13.6% fees and the Facebook Marketplace price. Loss (under 1×) = 0; break even (1×) = 1; 1.5× = 3; 2× = 5; 5× = 8; 10× or more = 10; rising evenly in between. max_buy_price = payout ÷ 2 (the most to pay and still double your money). Mention sell speed, size/shipping hassle and liquidation risks (missing parts, opened box) in reasons.
+verdict: "FLIP" for rating >= 5, "MAYBE" for 3-4.5, "PASS" below.
 If a clearer photo (label, model number, box) would help, say which in better_photo_hint, else null.
 
 Reply with JSON only.`;
@@ -146,12 +146,12 @@ function normalize(d) {
   for (const k of ["msrp", "ebay_avg_sold", "ebay_low", "ebay_high", "fb_avg_price", "fb_low", "fb_high", "recommended_list_price", "max_buy_price"]) {
     d[k] = n(d[k]);
   }
-  d.flip_rating = Math.min(10, Math.max(1, n(d.flip_rating) ?? 5));
+  d.flip_rating = Math.min(10, Math.max(0, n(d.flip_rating) ?? 5));
   let conf = n(d.identification_confidence) ?? 0.5;
   if (conf > 1) conf /= 100;
   d.identification_confidence = Math.min(1, Math.max(0, conf));
   if (!["FLIP", "MAYBE", "PASS"].includes(d.verdict)) {
-    d.verdict = d.flip_rating >= 7 ? "FLIP" : d.flip_rating >= 4.5 ? "MAYBE" : "PASS";
+    d.verdict = d.flip_rating >= 5 ? "FLIP" : d.flip_rating >= 3 ? "MAYBE" : "PASS";
   }
   d.reasons = Array.isArray(d.reasons) ? d.reasons.map(String).slice(0, 5) : [];
   d.tips = Array.isArray(d.tips) ? d.tips.map(String).slice(0, 4) : [];

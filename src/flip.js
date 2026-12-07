@@ -3,34 +3,49 @@
 //   return multiple = best realistic payout ÷ what you paid
 //   payout = the better of eBay (after ~13.6% fees) and Facebook Marketplace (local, no fees)
 //
-//   ≤ 1×  (break even or loss) ........ 1
-//   1× → 2.5× ......................... 1 → 7.5, evenly
-//   2.5× – 3× ......................... 8
-//   3× – 4× / 4× – 5× ................. 9 / 9.5
-//   5× or more ........................ 10
-//
-// Ratings are rounded down to the nearest half point, so 8 really means at least 2.5×.
+//   loss (under 1×) ....... 0
+//   break even (1×) ........ 1
+//   1.5× ................... 3
+//   2× ..................... 5
+//   5× ..................... 8
+//   10× or more ............ 10
+//   In between, the rating rises evenly from one point to the next and is
+//   rounded down to the nearest half point (so a 5 really means at least 2×).
 
 export const EBAY_FEE = 0.136;
 // Live eBay prices are asking prices; things usually sell for less. Used only when live data exists.
 export const ASKING_TO_SOLD = 0.85;
-export const TARGET_MULTIPLE = 2.5; // what "max buy price" aims for (an 8/10)
+export const TARGET_MULTIPLE = 2; // what "max buy price" aims for: doubling your money (a 5/10, the FLIP line)
 
 const floorHalf = (x) => Math.floor(x * 2 + 1e-9) / 2;
 
+// [return multiple, rating] anchor points; straight lines in between.
+export const SCALE = [
+  [1, 1],
+  [1.5, 3],
+  [2, 5],
+  [5, 8],
+  [10, 10],
+];
+
 export function ratingFromMultiple(m) {
   if (m == null || Number.isNaN(m)) return null;
-  if (m <= 1) return 1;
-  if (m < 2.5) return Math.min(7.5, floorHalf(1 + (7 * (m - 1)) / 1.5));
-  if (m < 3) return floorHalf(8 + (m - 2.5));        // 8
-  if (m < 5) return floorHalf(9 + (m - 3) / 2);      // 9 (3–4×), 9.5 (4–5×)
+  if (m < 1) return 0; // any loss
+  if (m >= 10) return 10;
+  for (let i = 1; i < SCALE.length; i++) {
+    const [x1, y1] = SCALE[i];
+    if (m < x1) {
+      const [x0, y0] = SCALE[i - 1];
+      return floorHalf(y0 + ((y1 - y0) * (m - x0)) / (x1 - x0));
+    }
+  }
   return 10;
 }
 
 export function verdictFor(rating) {
   if (rating == null) return "—";
-  if (rating >= 7) return "FLIP";
-  if (rating >= 4.5) return "MAYBE";
+  if (rating >= 5) return "FLIP"; // 2× or better
+  if (rating >= 3) return "MAYBE"; // 1.5× – 2×
   return "PASS";
 }
 

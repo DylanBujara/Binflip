@@ -71,8 +71,8 @@ const fmtMultiple = (m) => (m == null ? "—" : m === Infinity ? "free" : `${m.t
 const fmtRating = (n) => (n == null ? "?" : n.toFixed(n % 1 ? 1 : 0));
 function ratingClass(r) {
   if (r == null) return "none";
-  if (r >= 7) return "good";
-  if (r >= 4.5) return "ok";
+  if (r >= 5) return "good"; // FLIP: 2× or better
+  if (r >= 3) return "ok"; // MAYBE: 1.5× – 2×
   return "bad";
 }
 const bestResale = (r) => rv(r, "ebay_avg_sold") ?? rv(r, "fb_avg_price") ?? null; // in display currency
@@ -412,13 +412,14 @@ function ratingExplainer(f) {
   return `<details class="rating-why"><summary>Why ${fmtRating(f.rating)}/10? Best payout ${money(f.payout)} = ${fmtMultiple(f.multiple)} your cost</summary>
     <p class="small">Payout uses the better channel: ${basis}.</p>
     <table class="scale">
-      <tr><td>≤ 1× (break even or loss)</td><td>1</td></tr>
-      <tr><td>1× – 2.5×</td><td>1 → 7.5</td></tr>
-      <tr><td>2.5× – 3×</td><td>8</td></tr>
-      <tr><td>3× – 4× / 4× – 5×</td><td>9 / 9.5</td></tr>
-      <tr><td>5× or more</td><td>10</td></tr>
+      <tr><td>Loss (under 1×)</td><td>0</td></tr>
+      <tr><td>Break even (1×)</td><td>1</td></tr>
+      <tr><td>1.5×</td><td>3</td></tr>
+      <tr><td>2×</td><td>5</td></tr>
+      <tr><td>5×</td><td>8</td></tr>
+      <tr><td>10× or more</td><td>10</td></tr>
     </table>
-    <p class="muted small">Max buy price is what still gets you ${TARGET_MULTIPLE}× (an 8/10).</p>
+    <p class="muted small">In between, the rating rises evenly. FLIP = 5+ (2×), MAYBE = 3–4.5, PASS = under 3. Max buy price is what still doubles your money (${TARGET_MULTIPLE}×).</p>
   </details>`;
 }
 
@@ -456,7 +457,7 @@ function renderResult(scan, ctx = "history") {
     </div>
 
     <div class="kv">
-      <div><span>Max buy price (for 8/10)</span><b>${money(flip.maxBuy)}</b></div>
+      <div><span>Max buy price (to double your money)</span><b>${money(flip.maxBuy)}</b></div>
       <div><span>List it at</span><b>${R(r, "recommended_list_price")}</b></div>
       <div><span>Best place to sell</span><b>${esc(r.best_platform || "—")}</b></div>
       <div><span>Sells</span><b>${esc(r.sell_speed || "—")}</b></div>
