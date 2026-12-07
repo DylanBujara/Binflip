@@ -1,7 +1,7 @@
 import "./style.css";
 import { analyzeWithCloudflare } from "./cloudflare.js";
 import { saveScan, listScans, deleteScan, getScan } from "./db.js";
-import { findBarcode } from "./barcode.js";
+import { findBarcode, detectCode, prepareBarcodeReader } from "./barcode.js";
 import { flipScore, EBAY_FEE, ASKING_TO_SOLD, TARGET_MULTIPLE } from "./flip.js";
 import { lookupUpc, lookupMarket, marketStatus, productHint, ebaySoldUrl, terapeakUrl } from "./market.js";
 import { CURRENCIES, isCurrency, loadRates, ratesInfo, convert, formatMoney, currencySymbol } from "./currency.js";
@@ -159,14 +159,147 @@ for (const id of ["camera-input", "upload-input"]) {
   });
 }
 
+// ---------- live barcode scanner ----------
+// Point the camera at boxes: each new barcode is grabbed with a buzz and scanned in the background.
+const live = { stream: null, timer: null, seen: new Set(), last: null, streak: 0, busy: false, count: 0, torch: false };
+
+async function openLive() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    alert("This browser can't open a live camera. Use the big camera button instead.");
+    return;
+  }
+  Object.assign(live, { seen: new Set(), last: null, streak: 0, busy: false, count: 0, torch: false });
+  $("live-count").textContent = "0 scanned";
+  $("live-status").textContent = "Starting camera…";
+  $("live-torch").hidden = true;
+  $("live-torch").classList.remove("on");
+  $("live").hidden = false;
+  document.body.classList.add("no-scroll");
+  const reader = prepareBarcodeReader().catch(() => null);
+  try {
+    live.stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    });
+  } catch (err) {
+    closeLive();
+    alert(err?.name === "NotAllowedError"
+      ? "Camera permission was denied. Allow camera access for this site, or use the big camera button."
+      : "Couldn't open the camera. Use the big camera button instead.");
+    return;
+  }
+  if ($("live").hidden) return closeLive(); // closed while waiting for permission
+  const video = $("live-video");
+  video.srcObject = live.stream;
+  await video.play().catch(() => {});
+  const track = live.stream.getVideoTracks()[0];
+  try {
+    if (track.getCapabilities?.().torch) $("live-torch").hidden = false;
+  } catch { /* no torch info */ }
+  if (!(await reader)) {
+    $("live-status").textContent = "Barcode reader failed to load. Check your connection and try again.";
+    return;
+  }
+  $("live-status").textContent = "Point at a barcode";
+  live.timer = setInterval(liveTick, 180);
+}
+
+function closeLive() {
+  clearInterval(live.timer);
+  live.timer = null;
+  live.stream?.getTracks().forEach((t) => t.stop());
+  live.stream = null;
+  $("live-video").srcObject = null;
+  $("live").hidden = true;
+  if ($("modal").hidden) document.body.classList.remove("no-scroll");
+  if (live.count) showView("scan");
+}
+
+const liveCanvas = document.createElement("canvas");
+async function liveTick() {
+  const video = $("live-video");
+  if (live.busy || !live.stream || video.readyState < 2 || !video.videoWidth) return;
+  live.busy = true;
+  try {
+    // Read the middle band of the frame (where the guide box is): faster and ignores other boxes.
+    const w = video.videoWidth;
+    const h = video.videoHeight;
+    const cropH = Math.round(h * 0.5);
+    const scale = Math.min(1, 1280 / w);
+    liveCanvas.width = Math.round(w * scale);
+    liveCanvas.height = Math.round(cropH * scale);
+    liveCanvas.getContext("2d", { willReadFrequently: true })
+      .drawImage(video, 0, (h - cropH) / 2, w, cropH, 0, 0, liveCanvas.width, liveCanvas.height);
+    const code = await detectCode(liveCanvas);
+    if (!code) {
+      live.streak = 0;
+      return;
+    }
+    // Same code on two reads in a row = confident, no misreads.
+    live.streak = code === live.last ? live.streak + 1 : 1;
+    live.last = code;
+    if (live.streak < 2) return;
+    if (live.seen.has(code)) {
+      $("live-status").textContent = `Already got ${code}. Next item!`;
+      return;
+    }
+    live.seen.add(code);
+    await liveHit(code, video);
+  } catch (err) {
+    console.warn("live scan", err);
+  } finally {
+    live.busy = false;
+  }
+}
+
+async function liveHit(code, video) {
+  navigator.vibrate?.(80);
+  live.count++;
+  $("live-count").textContent = `${live.count} scanned`;
+  $("live-status").textContent = `✓ Got ${code}. Scanning in background…`;
+  const guide = document.querySelector(".live-guide");
+  guide.classList.add("hit");
+  setTimeout(() => guide.classList.remove("hit"), 600);
+
+  // Keep a photo of the item so the AI (and your history) can see it.
+  const scale = Math.min(1, 1568 / Math.max(video.videoWidth, video.videoHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.round(video.videoWidth * scale);
+  c.height = Math.round(video.videoHeight * scale);
+  c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
+  const dataUrl = c.toDataURL("image/jpeg", 0.85);
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  startScan([{ mediaType: "image/jpeg", base64: dataUrl.split(",")[1], dataUrl, img }], { barcode: code });
+}
+
+$("live-btn").addEventListener("click", openLive);
+$("live-done").addEventListener("click", closeLive);
+$("live-torch").addEventListener("click", async () => {
+  const track = live.stream?.getVideoTracks()[0];
+  if (!track) return;
+  live.torch = !live.torch;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: live.torch }] });
+  } catch {
+    live.torch = false;
+  }
+  $("live-torch").classList.toggle("on", live.torch);
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && live.stream) closeLive(); // don't leave the camera running in the background
+});
+
 // ---------- scanning (several can run at once) ----------
 const jobs = new Map(); // id -> { photos, thumb, paid, el, scan? }
 
-function startScan(photos) {
+function startScan(photos, { barcode } = {}) {
   const id = crypto.randomUUID();
   const job = {
     id,
     photos,
+    ...(barcode ? { barcode } : {}),
     thumb: resize(photos[0].img, 360, 0.7),
     paid: settings.binPrice,
     currency: cur(),

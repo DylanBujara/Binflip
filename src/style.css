@@ -181,3 +181,19 @@ button { font: inherit; cursor: pointer; }
 .scale td:last-child { text-align: right; font-weight: 700; }
 .pill.none, .verdict.none { color: var(--muted); }
 .gauge.none { border-color: #334155; }
+
+/* ---- live barcode scanner ---- */
+.small-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+button.upload-btn { border: 0; font: inherit; font-size: .88rem; font-weight: 600; }
+.live { position: fixed; inset: 0; z-index: 60; background: #000; }
+.live video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.live-guide { position: absolute; left: 8%; right: 8%; top: 50%; height: 30%; transform: translateY(-50%); border: 3px solid rgba(255,255,255,.85); border-radius: 16px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.35); transition: border-color .15s; }
+.live-guide.hit { border-color: #22c55e; box-shadow: 0 0 0 100vmax rgba(34,197,94,.25); }
+.live-line { position: absolute; left: 6%; right: 6%; top: 50%; height: 2px; background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+.live-top { position: absolute; top: max(14px, env(safe-area-inset-top)); left: 14px; right: 14px; display: flex; justify-content: space-between; gap: 8px; }
+.live-pill { background: rgba(0,0,0,.6); color: #fff; border: 0; border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 700; margin-left: auto; }
+#live-torch { margin-left: 0; }
+#live-torch.on { background: #facc15; color: #111; }
+.live-bottom { position: absolute; left: 0; right: 0; bottom: max(20px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 0 16px; }
+.live-status { margin: 0; background: rgba(0,0,0,.65); color: #fff; padding: 8px 14px; border-radius: 10px; text-align: center; max-width: 420px; }
+.live-done { background: #22c55e; color: #052e12; border: 0; border-radius: 999px; padding: 14px 44px; font: inherit; font-weight: 800; font-size: 1.1rem; }

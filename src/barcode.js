@@ -81,4 +81,18 @@ export async function findBarcode(images, { timeoutMs = 4000 } = {}) {
   }
 }
 
+/** Load the reader ahead of time (the live scanner calls this while the camera starts). */
+export const prepareBarcodeReader = () => getDetector();
+
+/** One quick look at a single frame (canvas/video/image). Resolves to a valid code or null. */
+export async function detectCode(source) {
+  const detector = await getDetector();
+  const found = await detector.detect(source);
+  for (const b of found) {
+    const code = normalize(b.rawValue, b.format);
+    if (code) return code;
+  }
+  return null;
+}
+
 export const _test = { normalize, checksumOk, upcEtoA };

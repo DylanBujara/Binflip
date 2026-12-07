@@ -34,10 +34,13 @@
             <span class="camera-icon">📷</span>
             <span class="camera-label">Tap to scan</span>
           </label>
-          <label class="upload-btn">
-            <input id="upload-input" type="file" accept="image/*" multiple hidden />
-            ⬆ Upload photos
-          </label>
+          <div class="small-btns">
+            <button type="button" id="live-btn" class="upload-btn">▥ Scan barcodes</button>
+            <label class="upload-btn">
+              <input id="upload-input" type="file" accept="image/*" multiple hidden />
+              ⬆ Upload photos
+            </label>
+          </div>
           <p class="muted small center-text">Snap and keep moving. Results pop in below while you scan the next item.</p>
         </div>
 
@@ -125,6 +128,19 @@
       <button data-view="scan" class="tab tab-scan active"><span class="scan-circle">📷</span><span>Scan n' Sell</span></button>
       <button data-view="inventory" class="tab">📦<span>Inventory</span></button>
     </nav>
+
+    <div id="live" class="live" hidden>
+      <video id="live-video" playsinline muted autoplay></video>
+      <div class="live-guide"><div class="live-line"></div></div>
+      <div class="live-top">
+        <button type="button" id="live-torch" class="live-pill" hidden>🔦 Light</button>
+        <span id="live-count" class="live-pill">0 scanned</span>
+      </div>
+      <div class="live-bottom">
+        <p id="live-status" class="live-status">Starting camera…</p>
+        <button type="button" id="live-done" class="live-done">Done</button>
+      </div>
+    </div>
 
     <div id="modal" class="modal" hidden>
       <div class="modal-card">
