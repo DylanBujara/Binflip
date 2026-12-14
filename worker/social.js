@@ -1,7 +1,7 @@
 // Accounts, crews (lobbies), the crew feed, reactions, comments, leaderboard stats and meetups.
 // Data lives in Cloudflare D1 (binding "DB"). All money is stored in USD; the app converts for display.
 import { SCHEMA } from "./schema.js";
-import { GEAR, SLOTS, levelInfo } from "../shared/gear.js";
+import { GEAR, SLOTS, RACES, levelInfo } from "../shared/gear.js";
 
 const DAY = 86400000;
 const SESSION_DAYS = 90;
@@ -227,6 +227,14 @@ async function updateMe(req, user, env) {
       if (!item) fail(400, "Unknown gear.");
       if (item[2] > lvl) fail(403, `${item[1]} unlocks at level ${item[2]}.`);
       picked[slot] = id;
+    }
+    if (body.gear.race != null) {
+      if (!RACES.some(([r]) => r === body.gear.race)) fail(400, "Unknown race.");
+      picked.race = body.gear.race;
+    }
+    if (body.gear.tone != null) {
+      if (![0, 1, 2, 3].includes(body.gear.tone)) fail(400, "Unknown look.");
+      picked.tone = body.gear.tone;
     }
     gear = JSON.stringify(picked);
   }

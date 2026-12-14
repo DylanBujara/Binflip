@@ -23,8 +23,21 @@ export function levelInfo(xp = 0) {
   return { lvl, into: xp - acc, need, title };
 }
 
+export const RACES = [
+  ["human", "Human"],
+  ["dwarf", "Dwarf"],
+  ["skeleton", "Skeleton"],
+];
+// 4 looks per race: skin tones for the living, eye-fire colours for the skeleton.
+export const TONES = {
+  human: ["#f6cfa3", "#e0ac69", "#b97a4a", "#7a4a2a"],
+  dwarf: ["#f2c09a", "#dca07a", "#a86b45", "#6e4128"],
+  skeleton: ["#22d3ee", "#a3e635", "#f43f5e", "#c084fc"],
+};
+
 export const SLOTS = [
   ["weapon", "Weapon"],
+  ["armor", "Armor"],
   ["helm", "Helm"],
   ["shield", "Shield"],
   ["cape", "Cape"],
@@ -39,6 +52,14 @@ export const GEAR = {
     ["warhammer", "War Hammer", 9],
     ["greatsword", "Greatsword", 13],
     ["worldsplitter", "Worldsplitter", 20],
+  ],
+  armor: [
+    ["tunic", "Traveler's Tunic", 1],
+    ["leather", "Leather Jerkin", 3],
+    ["chain", "Chainmail", 6],
+    ["plate", "Steel Plate", 10],
+    ["gilded", "Gilded Plate", 15],
+    ["doom", "Doomforged Plate", 19],
   ],
   helm: [
     ["none", "Bare Head", 1],
@@ -78,7 +99,10 @@ export function resolveGear(saved, lvl) {
     try { picked = JSON.parse(picked); } catch { picked = null; }
   }
   const best = bestGear(lvl);
-  const out = {};
+  const out = {
+    race: RACES.some(([r]) => r === picked?.race) ? picked.race : "human",
+    tone: Number.isInteger(picked?.tone) && picked.tone >= 0 && picked.tone < 4 ? picked.tone : 0,
+  };
   for (const [slot] of SLOTS) {
     const item = gearItem(slot, picked?.[slot]);
     out[slot] = item && item[2] <= lvl ? item[0] : best[slot];

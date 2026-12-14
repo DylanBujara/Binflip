@@ -382,9 +382,6 @@ textarea { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #3
 .hero-xl .hero-lvl, .hero-xxl .hero-lvl { font-size: .85rem; line-height: 22px; min-width: 26px; }
 .hero-btn { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; flex: none; line-height: 0; }
 .hero-btn:active .hero { transform: scale(.92); }
-.hero-flame { transform-origin: 50% 90%; animation: flicker 1.2s ease-in-out infinite alternate; }
-@keyframes flicker { to { transform: scaleY(1.06) scaleX(.97); opacity: .85; } }
-.hero-spin { transform-origin: 50% 54%; animation: spin 9s linear infinite; }
 .me-chip { padding: 3px 10px 3px 3px; }
 .me-chip .hero-chip { background: var(--card2); border-radius: 50%; }
 .lu-loot { margin-top: 8px; font-size: .8rem; font-weight: 800; background: rgba(0,0,0,.15); border-radius: 8px; padding: 4px 8px; }
@@ -437,3 +434,35 @@ textarea { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #3
 .comment-edit { margin-top: 6px; }
 .comment-edit input { padding: 8px 10px; }
 .comment-edit .primary { padding: 8px 12px; }
+
+/* ---- character idle animations (each hero has its own phase --ph and speed --sp) ---- */
+.hero svg * { animation-delay: var(--ph, 0s); }
+.hero .h-body { animation: h-breathe calc(3s * var(--sp, 1)) ease-in-out infinite alternate; }
+@keyframes h-breathe { from { transform: translateY(0); } to { transform: translateY(1.4px); } }
+.hero .h-head { transform-origin: 0 14px; animation: h-nod calc(4.2s * var(--sp, 1)) ease-in-out infinite alternate; }
+@keyframes h-nod { from { transform: rotate(-3deg); } to { transform: rotate(2.5deg); } }
+.hero .h-arm-w { transform-origin: 0 0; animation: h-swing calc(2.6s * var(--sp, 1)) ease-in-out infinite alternate; }
+@keyframes h-swing { from { transform: rotate(-8deg); } to { transform: rotate(5deg); } }
+.hero .h-arm-s { transform-origin: 0 0; animation: h-guard calc(3.3s * var(--sp, 1)) ease-in-out infinite alternate; }
+@keyframes h-guard { from { transform: rotate(5deg); } to { transform: rotate(-3deg); } }
+.hero .h-cape { transform-box: fill-box; transform-origin: 50% 0; animation: h-flutter calc(2.2s * var(--sp, 1)) ease-in-out infinite alternate; }
+@keyframes h-flutter { from { transform: skewX(2deg); } to { transform: skewX(-5deg) scaleY(1.03); } }
+.hero .h-blink { transform-box: fill-box; transform-origin: center; animation: h-blink calc(5s * var(--sp, 1)) infinite; }
+@keyframes h-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.08); } }
+.hero .h-glow { animation: h-glow 1.6s ease-in-out infinite alternate; }
+@keyframes h-glow { from { opacity: .55; } to { opacity: 1; } }
+.hero .h-jaw { animation: h-jaw calc(3.6s * var(--sp, 1)) infinite; }
+@keyframes h-jaw { 0%, 84%, 100% { transform: translateY(0); } 88% { transform: translateY(1.8px); } 92% { transform: translateY(0); } 95% { transform: translateY(1.4px); } }
+.hero .h-pulse { animation: h-glow 1.3s ease-in-out infinite alternate; }
+.hero .h-flame { transform-box: fill-box; transform-origin: 50% 100%; animation: h-flicker .9s ease-in-out infinite alternate; }
+@keyframes h-flicker { from { transform: scale(1, 1); } to { transform: scale(.97, 1.06); opacity: .85; } }
+.hero .h-spin { transform-box: fill-box; transform-origin: center; animation: spin 12s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .hero svg * { animation: none !important; } }
+
+.race-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.race-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; background: var(--card2); border: 2px solid transparent; border-radius: 14px; padding: 8px 4px 6px; color: var(--text); font: inherit; font-weight: 800; font-size: .85rem; }
+.race-btn.active { border-color: #facc15; box-shadow: 0 0 12px rgba(250,204,21,.35); }
+.tone-row { display: flex; gap: 10px; }
+.tone { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--card2); }
+.tone.active { border-color: #facc15; box-shadow: 0 0 0 2px var(--bg), 0 0 10px rgba(250,204,21,.5); }
+.gear-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

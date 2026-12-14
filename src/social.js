@@ -1,7 +1,7 @@
 // Accounts, crews, the crew feed (pulls + food finds), reactions, trash talk, leaderboards, awards and meetups.
 // Talks to the Worker's /api routes (worker/social.js). Money goes to the server in USD and is shown in your currency.
 import { convert, formatMoney } from "./currency.js";
-import { levelInfo, SLOTS, GEAR, resolveGear, unlockedBetween } from "../shared/gear.js";
+import { levelInfo, SLOTS, GEAR, RACES, TONES, resolveGear, unlockedBetween } from "../shared/gear.js";
 import { hero, gearIcon, installHeroDefs } from "./hero.js";
 
 const $ = (id) => document.getElementById(id);
@@ -158,7 +158,7 @@ async function openCharacter(userId) {
   openSheet(`<div class="char-card">
     ${hero(u, "xxl")}
     <h3>${esc(u.name)}</h3>
-    <div class="char-title">Lv ${L.lvl} · ${esc(L.title)}</div>
+    <div class="char-title">Lv ${L.lvl} ${esc(RACES.find(([r]) => r === g.race)[1])} · ${esc(L.title)}</div>
     <div class="xp-bar big"><i style="width:${Math.round((L.into / L.need) * 100)}%"></i></div>
     <div class="muted small">${u.xp} XP · ${L.need - L.into} XP to Lv ${L.lvl + 1}</div>
     <div class="char-gear">${SLOTS.map(([slot, label]) => {
@@ -176,10 +176,17 @@ export function openArmory() {
   const L = levelInfo(me.xp);
   const pick = resolveGear(me.gear, L.lvl);
   const draw = () => {
+    const scroller = $("sheet");
+    const top = scroller.scrollTop;
+    requestAnimationFrame(() => (scroller.scrollTop = top));
     $("sheet-body").innerHTML = `<div class="armory">
       <h3>⚔️ Armory</h3>
-      <div class="armory-preview">${hero({ ...me, gear: pick }, "xxl")}<div><b>${esc(me.name)}</b><div class="char-title">Lv ${L.lvl} · ${esc(L.title)}</div>
+      <div class="armory-preview">${hero({ ...me, gear: pick }, "xxl", { badge: false })}<div><b>${esc(me.name)}</b><div class="char-title">Lv ${L.lvl} · ${esc(L.title)}</div>
         <p class="muted small">Level up to unlock heavier weapons and legendary gear. Your crew sees your character everywhere in the Crew tab.</p></div></div>
+      <h4>Race</h4>
+      <div class="race-grid">${RACES.map(([id, name]) => `<button class="race-btn ${pick.race === id ? "active" : ""}" data-race="${id}" type="button">${hero({ ...me, gear: { ...pick, race: id, tone: pick.race === id ? pick.tone : 0 } }, "lg", { badge: false })}<span>${name}</span></button>`).join("")}</div>
+      <h4>${pick.race === "skeleton" ? "Eye fire" : "Skin tone"}</h4>
+      <div class="tone-row">${TONES[pick.race].map((c, i) => `<button class="tone ${pick.tone === i ? "active" : ""}" data-tone="${i}" style="background:${c}" type="button" aria-label="Look ${i + 1}"></button>`).join("")}</div>
       ${SLOTS.map(([slot, label]) => `<h4>${label}</h4><div class="gear-grid">${GEAR[slot].map(([id, name, need]) => {
         const locked = need > L.lvl;
         return `<button class="gear-btn ${pick[slot] === id ? "active" : ""} ${locked ? "locked" : ""}" data-slot="${slot}" data-id="${id}" type="button" ${locked ? "disabled" : ""}>
@@ -187,6 +194,19 @@ export function openArmory() {
       }).join("")}</div>`).join("")}
       <button class="primary full" data-act="save-gear" type="button">Equip ⚔️</button>
     </div>`;
+    $("sheet-body").querySelectorAll("[data-race]").forEach((b) =>
+      b.addEventListener("click", () => {
+        if (pick.race !== b.dataset.race) pick.tone = 0;
+        pick.race = b.dataset.race;
+        draw();
+      }),
+    );
+    $("sheet-body").querySelectorAll("[data-tone]").forEach((b) =>
+      b.addEventListener("click", () => {
+        pick.tone = Number(b.dataset.tone);
+        draw();
+      }),
+    );
     $("sheet-body").querySelectorAll(".gear-btn:not(.locked)").forEach((b) =>
       b.addEventListener("click", () => {
         pick[b.dataset.slot] = b.dataset.id;
@@ -1313,7 +1333,6 @@ function renderProfile() {
     </div>
     <div class="profile-actions">
       <button class="primary" data-act="armory" type="button">⚔️ Armory</button>
-      <button class="secondary" data-act="avatar" type="button">🙂 Change face</button>
     </div>
     <details class="rating-why"><summary>How to earn XP</summary>
       <p class="small">Brag a pull +10 · post a find +5 · mark a bragged item sold +25 and +1 per $1 profit · each reaction you get +2 · each comment +1 · each hunt you show up to +15</p></details>
@@ -1331,20 +1350,6 @@ function renderProfile() {
     }
   });
   box.querySelectorAll('[data-act="armory"]').forEach((b) => b.addEventListener("click", openArmory));
-  box.querySelector('[data-act="avatar"]').addEventListener("click", () => {
-    openSheet(`<h3>Pick your avatar</h3><div class="avatar-grid">${AVATARS.map((a) => `<button class="avatar xl ${a === user.avatar ? "active" : ""}" data-av="${a}" type="button">${a}</button>`).join("")}</div>`);
-    $("sheet-body").querySelectorAll("[data-av]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        try {
-          await api("me", { method: "PATCH", body: { avatar: b.dataset.av } });
-          closeSheet();
-          refreshMe();
-        } catch (err) {
-          app.toast(err.message);
-        }
-      }),
-    );
-  });
 }
 
 // ---------- start ----------
