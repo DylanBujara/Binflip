@@ -409,14 +409,9 @@ async function renderFeed(more = false) {
   const l = lobby();
   if (!more) {
     body.innerHTML = `
-      <label class="post-find">📸 Post a find <span class="muted small">(food finds, hauls, weird stuff)</span>
-        <input id="post-photo" type="file" accept="image/*" hidden /></label>
+      <div class="post-find-wrap"><button class="post-find" data-act="post-find" type="button"><span class="plus">+</span> Post a find</button></div>
       <div id="feed-list" class="post-list"><p class="muted center-text">Loading…</p></div>`;
-    $("post-photo").addEventListener("change", (e) => {
-      const f = e.target.files?.[0];
-      e.target.value = "";
-      if (f) openComposer(f);
-    });
+    body.querySelector('[data-act="post-find"]').addEventListener("click", () => app.pickFind(lobby()));
   }
   try {
     const before = more && state.feed.length ? state.feed[state.feed.length - 1].created_at : "";
@@ -618,7 +613,7 @@ function drawPost() {
 }
 
 // ----- photo post composer -----
-async function openComposer(file) {
+export async function openComposer(file) {
   let img;
   try {
     img = await app.loadImage(file);
@@ -796,6 +791,12 @@ async function renderBoard() {
   const podium = rows.slice(0, 3);
   const order = [1, 0, 2].filter((i) => podium[i]);
   const last = rows.length > 2 && val(rows[rows.length - 1]) < val(rows[0]) ? rows[rows.length - 1] : null;
+  const chartsSection = () => `<section class="charts">
+      <h4>📊 Crew charts</h4>
+      <div class="chart-card"><div class="chart-title">Buys per week <span class="muted small">last 8 weeks, whole crew</span></div><div id="chart-buys" class="chart-loading muted small">Loading…</div></div>
+      <div class="chart-card"><div class="chart-title">Best flip rating <span class="muted small">${periodLabel(period)}</span></div>${hbars(rows, (m) => m.best_rating, (v) => `${v}/10`, 10)}</div>
+      <div class="chart-card"><div class="chart-title">Profit potential on the shelf <span class="muted small">${periodLabel(period)}, unsold pulls</span></div>${hbars(rows, (m) => (m.potential > 0 ? m.potential : null), usd)}</div>
+    </section>`;
   $("board").innerHTML = `
     <div class="podium">${order.map((i) => `<div class="pod p${i + 1} ${podium[i].user.id === meId ? "me" : ""}">
       <div class="pod-medal">${medals[i]}</div><div class="avatar lg">${esc(podium[i].user.avatar)}</div>
@@ -805,7 +806,72 @@ async function renderBoard() {
       <div class="board-who"><b>${esc(m.user.name)}</b><div class="muted small">${m.sales} sold · ${plural(m.pulls, "pull")}${m.potential > 0 ? ` · ~${usd(m.potential)} on the shelf` : ""}</div></div>
       <span class="board-val">${show(m)}</span></div>`).join("")}</div>
     ${last ? `<p class="roast">🐌 <b>${esc(last.user.name)}</b> ${ROASTS[Math.floor(Date.now() / DAY) % ROASTS.length]}</p>` : ""}
+    ${chartsSection()}
     <p class="muted small center-text">Profit counts when you mark an item <b>Sold</b> in Inventory after bragging about it. Weeks start Monday.</p>`;
+  bindChartTips($("board"));
+  drawBuysChart();
+}
+
+// ----- charts -----
+const periodLabel = (p) => ({ week: "this week", month: "this month", year: "this year" })[p];
+
+/** Horizontal bars, one per member, sorted high to low. Members with no value are listed as "—". */
+function hbars(rows, get, fmt, max) {
+  const items = rows.map((m) => ({ m, v: get(m) })).sort((a, b) => (b.v ?? -1) - (a.v ?? -1));
+  const top = max || Math.max(0, ...items.map((i) => i.v ?? 0));
+  if (!items.some((i) => i.v != null)) return `<p class="muted small">Nothing yet. Brag some pulls 📣</p>`;
+  return `<div class="hbars">${items.map(({ m, v }) => `<div class="hbar-row" data-tip="${esc(`${m.user.name}: ${v == null ? "no pulls" : fmt(v)}`)}">
+    <span class="hbar-name">${esc(m.user.avatar)} ${esc(m.user.name)}</span>
+    <span class="hbar-track">${v != null && top > 0 ? `<i style="width:${Math.max(2, (v / top) * 100)}%"></i>` : ""}</span>
+    <span class="hbar-val">${v == null ? "—" : fmt(v)}</span></div>`).join("")}</div>`;
+}
+
+async function drawBuysChart() {
+  const box = $("chart-buys");
+  if (!box) return;
+  const weeks = [...Array(8)].map((_, i) => windowFor("week", i - 7));
+  let buys;
+  try {
+    ({ buys } = await api(`lobbies/${lobby().id}/trend?since=${weeks[0].since}`));
+  } catch (err) {
+    box.textContent = err.message;
+    return;
+  }
+  if (!$("chart-buys")) return;
+  const counts = weeks.map((w) => buys.filter((t) => t >= w.since && t < w.until).length);
+  const top = Math.max(1, ...counts);
+  const label = (w) => new Date(w.since).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  box.className = "vbars";
+  box.innerHTML = `<div class="vbars-plot">${counts.map((c, i) => `<div class="vbar-col" data-tip="${esc(`Week of ${label(weeks[i])}: ${plural(c, "buy")}`)}">
+      ${i === 7 || c === top ? `<span class="vbar-num">${c}</span>` : ""}<i style="height:${c ? Math.max(3, (c / top) * 100) : 0}%" class="${i === 7 ? "now" : ""}"></i></div>`).join("")}</div>
+    <div class="vbars-axis">${weeks.map((w, i) => `<span>${i === 7 ? "This wk" : i % 2 ? "" : label(w)}</span>`).join("")}</div>`;
+  bindChartTips(box);
+}
+
+/** Tap or hover any [data-tip] in a chart to see its exact value. */
+function bindChartTips(root) {
+  let tip = document.getElementById("chart-tip");
+  if (!tip) {
+    tip = document.createElement("div");
+    tip.id = "chart-tip";
+    tip.className = "chart-tip";
+    tip.hidden = true;
+    document.body.append(tip);
+    document.addEventListener("pointerdown", (e) => { if (!e.target.closest("[data-tip]")) tip.hidden = true; });
+  }
+  root.querySelectorAll("[data-tip]").forEach((el) => {
+    const show = () => {
+      tip.textContent = el.dataset.tip;
+      tip.hidden = false;
+      const r = el.getBoundingClientRect();
+      const t = tip.getBoundingClientRect();
+      tip.style.left = `${Math.min(window.innerWidth - t.width - 8, Math.max(8, r.left + r.width / 2 - t.width / 2))}px`;
+      tip.style.top = `${Math.max(8, r.top - t.height - 6)}px`;
+    };
+    el.addEventListener("pointerenter", show);
+    el.addEventListener("click", show);
+    el.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") tip.hidden = true; });
+  });
 }
 
 // ----- awards -----

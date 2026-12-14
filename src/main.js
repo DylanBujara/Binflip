@@ -4,7 +4,7 @@ import { saveScan, listScans, deleteScan, getScan } from "./db.js";
 import { findBarcode, detectCode, prepareBarcodeReader } from "./barcode.js";
 import { flipScore, EBAY_FEE, ASKING_TO_SOLD, TARGET_MULTIPLE } from "./flip.js";
 import { lookupUpc, lookupMarket, marketStatus, productHint, ebaySoldUrl, terapeakUrl } from "./market.js";
-import { initSocial, renderView as renderSocialView, authToken, shareScan, syncSold, confetti } from "./social.js";
+import { initSocial, renderView as renderSocialView, authToken, shareScan, syncSold, confetti, openComposer } from "./social.js";
 import { CURRENCIES, isCurrency, loadRates, ratesInfo, convert, formatMoney, currencySymbol } from "./currency.js";
 
 const $ = (id) => document.getElementById(id);
@@ -90,6 +90,7 @@ document.querySelectorAll(".tab").forEach((btn) =>
 $("settings-btn").addEventListener("click", () => showView(currentView === "settings" ? "scan" : "settings"));
 
 function showView(name) {
+  if (name !== "inventory" && pickingFor) { pickingFor = null; $("pick-banner").hidden = true; }
   currentView = name;
   if (name === "settings") renderMarketStatus();
   document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
@@ -817,10 +818,51 @@ async function renderInventory() {
     ${unconverted ? `<p class="estimate-note stats-note">Some amounts couldn't be converted to ${esc(cur())} (exchange rates not loaded) and are left out.</p>` : ""}`;
 
   const shown = invFilter === "all" ? items : items.filter((s) => s.status === invFilter);
+  $("pick-banner").hidden = !pickingFor;
+  if (pickingFor) {
+    $("pick-banner").innerHTML = `
+      <b>📣 Pick a find to post to ${esc(pickingFor.name)}</b>
+      <span class="muted small">${items.length ? "Tap an item below." : "Nothing in your inventory yet: add items you bought from history, or post a photo."}</span>
+      <div class="pick-actions">
+        <label class="secondary small">📸 Just a photo (food find, haul…)<input id="pick-photo" type="file" accept="image/*" hidden /></label>
+        <button class="ghost small" data-act="pick-cancel" type="button">Cancel</button>
+      </div>`;
+    $("pick-photo").addEventListener("change", (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = "";
+      if (!f) return;
+      endPick(false);
+      showView("crew");
+      openComposer(f);
+    });
+    $("pick-banner").querySelector('[data-act="pick-cancel"]').addEventListener("click", () => endPick(true));
+  }
   $("inv-list").innerHTML = shown.length
     ? shown.map((s) => itemRow(s, { mode: "inventory" })).join("")
     : `<p class="muted center">${items.length ? "Nothing here." : "Your inventory is empty. Add items you bought from your scan history."}</p>`;
-  bindRows($("inv-list"), (id) => openScan(id, "inventory"));
+  bindRows($("inv-list"), (id) => (pickingFor ? postFind(id) : openScan(id, "inventory")));
+}
+
+// "+ Post a find" in the crew feed: choose the find from your inventory.
+let pickingFor = null;
+function pickFind(lobby) {
+  pickingFor = lobby;
+  showView("inventory");
+}
+function endPick(backToCrew) {
+  pickingFor = null;
+  $("pick-banner").hidden = true;
+  if (backToCrew) showView("crew");
+  else if (currentView === "inventory") renderInventory();
+}
+async function postFind(id) {
+  const scan = await getScan(id);
+  if (!scan) return;
+  const posts = await shareScan(scan, flipOf(scan), { paid: round2(sv(scan, "paid")), sold: round2(sv(scan, "soldFor")) });
+  if (!posts) return; // cancelled: stay in pick mode
+  scan.posts = posts;
+  await saveScan(scan);
+  endPick(true);
 }
 
 $("inv-add-btn").addEventListener("click", openInventoryPicker);
@@ -936,5 +978,6 @@ initSocial({
   showView,
   resize,
   loadImage,
+  pickFind,
   onSignedIn: () => renderSocialView(currentView),
 });

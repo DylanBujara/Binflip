@@ -447,6 +447,7 @@ async function stats(url, lobbyId, user, env) {
       comments: comments.filter((c) => c.user_id === m.id).length,
       meetups: rsvps.filter((r) => r.user_id === m.id).length,
       best_multiple: Math.max(0, ...pulls.map((p) => p.multiple || 0)) || null,
+      best_rating: pulls.some((p) => p.rating != null) ? Math.max(...pulls.filter((p) => p.rating != null).map((p) => p.rating)) : null,
       worst: profits.length ? Math.min(...profits) : null,
     };
     return { user: m, ...s, xp: xpFrom(s) };
@@ -465,6 +466,18 @@ async function stats(url, lobbyId, user, env) {
     best_pull: best ? { ...best, profit_usd: profitOf(best) } : null,
     crowd_favorite: fav ? { ...fav, reaction_count: hype[fav.id] } : null,
   });
+}
+
+/** Every pull's time in a window, for the "buys per week" chart. */
+async function trend(url, lobbyId, user, env) {
+  await requireMember(env, lobbyId, user.id);
+  const since = num(url.searchParams.get("since")) ?? now() - 56 * DAY;
+  const { results } = await env.DB.prepare(
+    "SELECT created_at FROM posts WHERE lobby_id = ? AND kind = 'pull' AND created_at >= ? ORDER BY created_at LIMIT 5000",
+  )
+    .bind(lobbyId, since)
+    .all();
+  return json({ buys: results.map((r) => r.created_at) });
 }
 
 // ---------- meetups ----------
@@ -584,6 +597,7 @@ export async function handleSocial(request, env) {
     if ((p = route("GET", ["lobbies", ":", "feed"]))) return await feed(url, p[0], user, env);
     if ((p = route("POST", ["lobbies", ":", "posts"]))) return await createPost(request, p[0], user, env);
     if ((p = route("GET", ["lobbies", ":", "stats"]))) return await stats(url, p[0], user, env);
+    if ((p = route("GET", ["lobbies", ":", "trend"]))) return await trend(url, p[0], user, env);
     if ((p = route("GET", ["lobbies", ":", "meetups"]))) return await listMeetups(p[0], user, env);
     if ((p = route("POST", ["lobbies", ":", "meetups"]))) return await createMeetup(request, p[0], user, env);
     if ((p = route("GET", ["posts", ":"]))) return await getPost(p[0], user, env);

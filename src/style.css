@@ -259,8 +259,6 @@ button.upload-btn { border: 0; font: inherit; font-size: .88rem; font-weight: 60
 .or { color: var(--muted); font-size: .8rem; margin: 14px 0 4px; text-transform: uppercase; letter-spacing: .1em; }
 .invite-code { font-size: 2.2rem; font-weight: 900; letter-spacing: .25em; text-align: center; background: var(--card2); border-radius: 12px; padding: 12px; margin: 8px 0 12px; color: #facc15; font-family: ui-monospace, monospace; }
 textarea { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #334155; background: var(--card2); color: var(--text); font: inherit; font-size: 16px; resize: vertical; margin: 8px 0; }
-.post-find { display: block; text-align: center; background: linear-gradient(135deg, #7c3aed, #db2777); color: #fff; font-weight: 800; border-radius: 14px; padding: 14px; margin-top: 12px; cursor: pointer; }
-.post-find .muted { color: rgba(255,255,255,.8); font-weight: 500; }
 .post-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 .post { padding: 12px; }
 .post-head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
@@ -341,3 +339,31 @@ textarea { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #3
 .rsvp { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .meetup-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
 .kind-chips { flex-wrap: wrap; }
+
+/* ---- post a find (round) + inventory pick mode ---- */
+.post-find-wrap { display: flex; justify-content: center; margin-top: 14px; }
+.post-find { display: flex; align-items: center; gap: 8px; border: 0; border-radius: 999px; padding: 12px 22px 12px 12px; font-weight: 800; font-size: 1rem; color: #fff; background: linear-gradient(135deg, #7c3aed, #db2777); box-shadow: 0 6px 18px rgba(219,39,119,.35); transition: transform .08s; }
+.post-find:active { transform: scale(.95); }
+.post-find .plus { width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,.22); display: grid; place-items: center; font-size: 1.5rem; line-height: 1; font-weight: 900; }
+.pick-banner { display: grid; gap: 6px; background: linear-gradient(135deg, rgba(124,58,237,.25), rgba(219,39,119,.25)); border: 1px solid #a21caf; border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+.pick-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pick-actions label { cursor: pointer; }
+#view-inventory:has(.pick-banner:not([hidden])) .feed-row { outline: 1px dashed #a21caf; }
+
+/* ---- crew charts ---- */
+.charts { margin-top: 18px; }
+.chart-card { background: var(--card); border-radius: 14px; padding: 12px; margin-bottom: 8px; }
+.chart-title { font-weight: 800; margin-bottom: 10px; }
+.vbars-plot { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; height: 110px; align-items: end; border-bottom: 1px solid #334155; }
+.vbar-col { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; cursor: pointer; padding: 0 3px; }
+.vbar-col i { display: block; width: 100%; max-width: 26px; background: #475569; border-radius: 4px 4px 0 0; }
+.vbar-col i.now { background: var(--accent); }
+.vbar-num { font-size: .72rem; font-weight: 700; color: var(--text); margin-bottom: 2px; }
+.vbars-axis { display: grid; grid-template-columns: repeat(8, 1fr); font-size: .66rem; color: var(--muted); text-align: center; margin-top: 4px; white-space: nowrap; }
+.hbars { display: grid; gap: 6px; }
+.hbar-row { display: grid; grid-template-columns: minmax(0, 7.5em) 1fr auto; gap: 8px; align-items: center; cursor: pointer; font-size: .85rem; }
+.hbar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar-track { height: 12px; background: #273449; border-radius: 4px; overflow: hidden; }
+.hbar-track i { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
+.hbar-val { font-weight: 700; min-width: 3.5em; text-align: right; }
+.chart-tip { position: fixed; z-index: 80; background: #f8fafc; color: #0f172a; font-size: .8rem; font-weight: 700; padding: 6px 10px; border-radius: 8px; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
