@@ -16,7 +16,10 @@
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand"><span class="logo">♻️</span> BinFlip</div>
-        <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings">⚙️</button>
+        <div class="topbar-right">
+          <button id="me-chip" class="me-chip" type="button" aria-label="Your profile" hidden></button>
+          <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings">⚙️</button>
+        </div>
       </div>
     </header>
 
@@ -69,8 +72,16 @@
         <div id="inv-list" class="history-list"></div>
       </section>
 
+      <!-- CREW: feed, leaderboard, awards -->
+      <section id="view-crew" class="view"></section>
+
+      <!-- MEETUPS -->
+      <section id="view-meetups" class="view"></section>
+
       <!-- SETTINGS -->
       <section id="view-settings" class="view">
+        <h2>Your profile</h2>
+        <div id="profile" class="card profile"></div>
         <h2>Settings</h2>
         <div class="field">
           <span>AI engine</span>
@@ -78,12 +89,6 @@
             <div><b>Cloudflare AI — free</b><div class="muted small">Identifies the item and estimates prices from the AI's knowledge. No key needed.</div></div></label>
           <label class="radio"><input type="radio" name="engine" value="claude" />
             <div><b>Claude — live prices</b><div class="muted small">Searches eBay sold listings, FB Marketplace and retailers in real time. Needs an Anthropic API key (a few cents per scan).</div></div></label>
-        </div>
-        <div id="cloudflare-fields">
-          <label class="field">
-            <span>App passcode (only if you set APP_PASSCODE in Cloudflare)</span>
-            <input id="passcode-input" type="password" autocomplete="off" placeholder="optional" />
-          </label>
         </div>
         <div id="claude-fields">
           <label class="field">
@@ -125,8 +130,10 @@
 
     <nav class="tabbar">
       <button data-view="history" class="tab">🗂️<span>History</span></button>
-      <button data-view="scan" class="tab tab-scan active"><span class="scan-circle">📷</span><span>Scan n' Sell</span></button>
       <button data-view="inventory" class="tab">📦<span>Inventory</span></button>
+      <button data-view="scan" class="tab tab-scan active"><span class="scan-circle">📷</span><span>Scan n' Sell</span></button>
+      <button data-view="crew" class="tab">🏆<span>Crew</span></button>
+      <button data-view="meetups" class="tab">📍<span>Hunts</span></button>
     </nav>
 
     <div id="live" class="live" hidden>
@@ -139,6 +146,37 @@
       <div class="live-bottom">
         <p id="live-status" class="live-status">Starting camera…</p>
         <button type="button" id="live-done" class="live-done">Done</button>
+      </div>
+    </div>
+
+    <div id="sheet" class="modal sheet" hidden>
+      <div class="modal-card">
+        <button id="sheet-close" class="modal-close" type="button" aria-label="Close">✕</button>
+        <div id="sheet-body"></div>
+      </div>
+    </div>
+
+    <div id="auth" class="auth">
+      <div class="auth-card">
+        <div class="auth-logo">♻️</div>
+        <h1>BinFlip</h1>
+        <p class="auth-tag">Scan bins. Flip finds. Roast your friends.</p>
+        <div class="seg">
+          <button type="button" data-mode="login" class="active">Sign in</button>
+          <button type="button" data-mode="signup">Create account</button>
+        </div>
+        <form id="auth-form">
+          <label class="field"><span>Email or phone number</span>
+            <input id="auth-ident" type="text" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="you@email.com or 555 123 4567" required /></label>
+          <label class="field" id="auth-name-row" hidden><span>Name your friends will see</span>
+            <input id="auth-name" type="text" maxlength="24" autocomplete="nickname" placeholder="e.g. BinKing" /></label>
+          <label class="field"><span>Password</span>
+            <input id="auth-password" type="password" autocomplete="current-password" minlength="8" placeholder="8+ characters" required /></label>
+          <label class="field" id="auth-invite-row" hidden><span>Invite code</span>
+            <input id="auth-invite" type="text" autocomplete="off" placeholder="ask whoever runs this app" /></label>
+          <p id="auth-error" class="auth-error" hidden></p>
+          <button id="auth-submit" class="primary full" type="submit">Sign in</button>
+        </form>
       </div>
     </div>
 

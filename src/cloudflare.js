@@ -50,7 +50,7 @@ export async function analyzeWithCloudflare({ images, paidPrice, notes, location
   try {
     res = await fetch("./api/analyze", {
       method: "POST",
-      headers: { "content-type": "application/json", ...(passcode ? { "x-app-passcode": passcode } : {}) },
+      headers: { "content-type": "application/json", ...(passcode ? { authorization: `Bearer ${passcode}` } : {}) },
       body: JSON.stringify({ image, paidPrice, notes, location }),
     });
   } catch {

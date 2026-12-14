@@ -60,8 +60,23 @@ your phone and use *Share → Add to Home Screen*.
 2. Build command `npm run build`, deploy command `npx wrangler deploy`, production branch `main`.
 3. `wrangler.toml` serves `dist/` as static assets, routes `/api/*` to `worker/index.js`,
    and declares the Workers AI binding (`AI`) — nothing to add in the dashboard.
-4. Optional: to stop strangers using your free AI quota, add a variable `APP_PASSCODE`
-   (Worker → Settings → Variables and Secrets) and enter the same passcode in the app's Settings.
+4. Accounts and crews live in the D1 database `binflip-db` (binding `DB`, already in `wrangler.toml`).
+   Tables are created automatically on first use (`worker/schema.js`).
+5. Optional: to make sign-up invite-only, add a variable `APP_PASSCODE`
+   (Worker → Settings → Variables and Secrets). New accounts must enter it as the invite code.
+
+## Accounts, crews and hunts
+
+- Sign in with an email or phone number and a password (hashed with PBKDF2; sessions last 90 days).
+  The AI and barcode lookups only work for signed-in users.
+- **Crew** tab: make a crew, share its invite code or link (`?join=CODE`), and post pulls
+  ("📣 Brag to the crew" on any scan) or photos (food finds, hauls). React, trash-talk in comments,
+  climb the weekly / monthly / yearly leaderboard and win weekly awards. Profit counts when you mark a
+  bragged item Sold in Inventory.
+- **Hunts** tab: plan a bin store opening, garage sale run or thrift trip, RSVP, chat, add to calendar.
+- XP: brag a pull +10, post a find +5, sell a bragged item +25 and +1 per $1 profit,
+  each reaction received +2, each comment +1, each hunt attended +15.
+- Scans, history and inventory still stay on your phone; only what you post goes to the crew.
 
 The free AI only works on the deployed site — `npm run dev` serves the UI but not `/api/analyze`
 (use `npm run build && npx wrangler dev --remote` for that).

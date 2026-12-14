@@ -1,7 +1,7 @@
 // POST /api/analyze handler (called from worker/index.js)
 // Identifies an item from a photo with Workers AI (free tier) and estimates resale value.
 // Requires a Workers AI binding named "AI" (declared in wrangler.toml).
-// Optional: set an APP_PASSCODE environment variable so only you can use your free quota.
+// Access is checked in worker/index.js (signed-in users only).
 
 const MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
 
@@ -65,9 +65,6 @@ const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 
 export async function onRequestPost({ request, env }) {
-  if (env.APP_PASSCODE && request.headers.get("x-app-passcode") !== env.APP_PASSCODE) {
-    return json({ error: "Wrong or missing app passcode. Set it in Settings." }, 401);
-  }
   if (!env.AI) {
     return json({ error: "Workers AI isn't connected. Check the [ai] binding in wrangler.toml and redeploy." }, 500);
   }

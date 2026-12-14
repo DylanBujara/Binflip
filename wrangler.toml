@@ -20,3 +20,9 @@ binding = "AI"
 # Build the app before every deploy, so it works even if the dashboard has no build command.
 [build]
 command = "npm run build"
+
+# Accounts, crews, feed, leaderboards and meetups.
+[[d1_databases]]
+binding = "DB"
+database_name = "binflip-db"
+database_id = "a333ebe6-2fd3-4a0f-bfc6-4552e4b37686"

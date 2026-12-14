@@ -5,7 +5,7 @@ const withTimeout = (ms) => (typeof AbortSignal !== "undefined" && AbortSignal.t
 async function getJson(url, passcode, ms) {
   try {
     const res = await fetch(url, {
-      headers: passcode ? { "x-app-passcode": passcode } : {},
+      headers: passcode ? { authorization: `Bearer ${passcode}` } : {},
       signal: withTimeout(ms),
     });
     if (!res.ok && res.status !== 200) return null;

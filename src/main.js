@@ -4,6 +4,7 @@ import { saveScan, listScans, deleteScan, getScan } from "./db.js";
 import { findBarcode, detectCode, prepareBarcodeReader } from "./barcode.js";
 import { flipScore, EBAY_FEE, ASKING_TO_SOLD, TARGET_MULTIPLE } from "./flip.js";
 import { lookupUpc, lookupMarket, marketStatus, productHint, ebaySoldUrl, terapeakUrl } from "./market.js";
+import { initSocial, renderView as renderSocialView, authToken, shareScan, syncSold, confetti } from "./social.js";
 import { CURRENCIES, isCurrency, loadRates, ratesInfo, convert, formatMoney, currencySymbol } from "./currency.js";
 
 const $ = (id) => document.getElementById(id);
@@ -95,6 +96,7 @@ function showView(name) {
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
   if (name === "history") renderHistory();
   if (name === "inventory") renderInventory();
+  renderSocialView(name);
   window.scrollTo(0, 0);
 }
 function refreshLists() {
@@ -325,7 +327,7 @@ async function runJob(job) {
     }
     if (job.barcode && job.upc === undefined) {
       renderPending(job, "Looking up barcode…");
-      job.upc = await lookupUpc(job.barcode, settings.passcode);
+      job.upc = await lookupUpc(job.barcode, authToken());
     }
     const hint = productHint(job.barcode, job.upc);
 
@@ -346,7 +348,7 @@ async function runJob(job) {
         ...common,
         paidPrice: paidUsd == null ? null : round2(paidUsd),
         notes: [paidUsd == null && job.paid != null ? `Bin price: ${job.paid} ${job.currency}` : "", hint].filter(Boolean).join("\n"),
-        passcode: settings.passcode,
+        passcode: authToken(),
       });
     }
 
@@ -356,7 +358,7 @@ async function runJob(job) {
       q: result.ebay_search_query || result.item_name,
       gtin: job.barcode,
       currency: job.currency,
-      passcode: settings.passcode,
+      passcode: authToken(),
     });
     result.barcode = job.barcode || null;
     result.upc = job.upc || null;
@@ -626,6 +628,7 @@ function renderResult(scan, ctx = "history") {
     <label class="field"><span>Notes</span>
       <input data-act="notes" type="text" value="${esc(scan.notes || "")}" placeholder="condition, model #, where it's stored…" /></label>
 
+    <button class="brag-btn full" data-act="brag" type="button">${scan.posts && Object.keys(scan.posts).length ? "📣 Posted to your crew · brag again" : "📣 Brag to the crew"}</button>
     ${ctx === "inventory"
       ? ""
       : inv
@@ -650,6 +653,15 @@ async function openScan(id, ctx = "history") {
   document.body.classList.add("no-scroll");
 
   const save = async () => { await saveScan(scan); refreshLists(); updateFeedRow(scan); };
+  const amounts = () => ({ paid: round2(sv(scan, "paid")), sold: round2(sv(scan, "soldFor")) });
+  body.querySelector('[data-act="brag"]').addEventListener("click", async () => {
+    const posts = await shareScan(scan, flipOf(scan), amounts());
+    if (posts) {
+      scan.posts = posts;
+      await saveScan(scan);
+      openScan(scan.id, ctx);
+    }
+  });
   const numOrNull = (v) => (v === "" ? null : Number(v));
   // Inputs are in the display currency: re-base this scan's paid/sold amounts to it before editing.
   const rebase = () => {
@@ -658,7 +670,12 @@ async function openScan(id, ctx = "history") {
     scan.soldFor = round2(sv(scan, "soldFor"));
     scan.currency = cur();
   };
-  body.querySelector('[data-act="paid"]').addEventListener("change", (e) => { rebase(); scan.paid = numOrNull(e.target.value); save(); });
+  body.querySelector('[data-act="paid"]').addEventListener("change", (e) => {
+    rebase();
+    scan.paid = numOrNull(e.target.value);
+    save();
+    syncSold(scan, amounts());
+  });
   body.querySelector('[data-act="notes"]').addEventListener("change", (e) => { scan.notes = e.target.value.trim(); save(); });
   body.querySelector('[data-act="status"]')?.addEventListener("change", (e) => { scan.status = e.target.value; save(); });
   body.querySelector('[data-act="soldFor"]')?.addEventListener("change", (e) => {
@@ -667,8 +684,11 @@ async function openScan(id, ctx = "history") {
     if (scan.soldFor != null) {
       scan.status = "sold";
       body.querySelector('[data-act="status"]').value = "sold";
+      const a = amounts();
+      if (a.paid == null || a.sold > a.paid) confetti(["💰", "🤑", "💸"]);
     }
     save();
+    syncSold(scan, amounts());
   });
   body.querySelector('[data-act="inv-add"]')?.addEventListener("click", async () => {
     await addToInventory(scan);
@@ -846,21 +866,18 @@ function toast(msg) {
 // ---------- settings ----------
 $("key-input").value = settings.key;
 $("location-input").value = settings.location;
-$("passcode-input").value = settings.passcode;
 $("currency-select").innerHTML = CURRENCIES.map(([c, n]) => `<option value="${c}">${c} — ${n}</option>`).join("");
 $("currency-select").value = cur();
 document.querySelector(`input[name="engine"][value="${settings.engine}"]`).checked = true;
 function syncEngineFields() {
   const claude = document.querySelector('input[name="engine"]:checked').value === "claude";
   $("claude-fields").hidden = !claude;
-  $("cloudflare-fields").hidden = claude;
 }
 document.querySelectorAll('input[name="engine"]').forEach((r) => r.addEventListener("change", syncEngineFields));
 syncEngineFields();
 $("save-settings").addEventListener("click", () => {
   settings.engine = document.querySelector('input[name="engine"]:checked').value;
   settings.key = $("key-input").value.trim();
-  settings.passcode = $("passcode-input").value.trim();
   settings.location = $("location-input").value.trim();
   const newCur = $("currency-select").value;
   if (newCur !== cur()) changeCurrency(newCur);
@@ -911,3 +928,13 @@ async function renderMarketStatus() {
     box.innerHTML = `<span>⚪</span><div class="muted small">Live eBay status is only available on the deployed site.</div>`;
   }
 }
+
+// ---------- accounts + crew ----------
+initSocial({
+  cur,
+  toast,
+  showView,
+  resize,
+  loadImage,
+  onSignedIn: () => renderSocialView(currentView),
+});
