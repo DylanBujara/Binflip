@@ -367,3 +367,61 @@ textarea { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #3
 .hbar-track i { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
 .hbar-val { font-weight: 700; min-width: 3.5em; text-align: right; }
 .chart-tip { position: fixed; z-index: 80; background: #f8fafc; color: #0f172a; font-size: .8rem; font-weight: 700; padding: 6px 10px; border-radius: 8px; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+
+/* ---- barbarian characters ---- */
+.hero { position: relative; display: inline-block; flex: none; vertical-align: middle; }
+.hero svg { width: 100%; height: 100%; overflow: visible; display: block; }
+.hero-chip { width: 30px; height: 30px; }
+.hero-sm { width: 32px; height: 32px; }
+.hero-md { width: 46px; height: 46px; }
+.hero-lg { width: 62px; height: 62px; }
+.hero-xl { width: 84px; height: 84px; }
+.hero-xxl { width: 150px; height: 150px; }
+.hero-lvl { position: absolute; right: -4px; bottom: -2px; min-width: 18px; padding: 0 4px; border-radius: 99px; background: #facc15; color: #1c1917; font-size: .62rem; font-weight: 900; line-height: 16px; text-align: center; border: 2px solid var(--bg); }
+.hero-sm .hero-lvl { font-size: .55rem; line-height: 12px; min-width: 14px; right: -6px; }
+.hero-xl .hero-lvl, .hero-xxl .hero-lvl { font-size: .85rem; line-height: 22px; min-width: 26px; }
+.hero-btn { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; flex: none; line-height: 0; }
+.hero-btn:active .hero { transform: scale(.92); }
+.hero-flame { transform-origin: 50% 90%; animation: flicker 1.2s ease-in-out infinite alternate; }
+@keyframes flicker { to { transform: scaleY(1.06) scaleX(.97); opacity: .85; } }
+.hero-spin { transform-origin: 50% 54%; animation: spin 9s linear infinite; }
+.me-chip { padding: 3px 10px 3px 3px; }
+.me-chip .hero-chip { background: var(--card2); border-radius: 50%; }
+.lu-loot { margin-top: 8px; font-size: .8rem; font-weight: 800; background: rgba(0,0,0,.15); border-radius: 8px; padding: 4px 8px; }
+
+.roster { display: flex; gap: 12px; overflow-x: auto; padding: 14px 2px 4px; scrollbar-width: none; }
+.roster::-webkit-scrollbar { display: none; }
+.roster-member { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 70px; max-width: 76px; }
+.roster-member.me .roster-name { color: var(--accent); }
+.roster-name { font-weight: 800; font-size: .78rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 4px; }
+.roster-title { font-size: .62rem; color: #facc15; white-space: nowrap; }
+.roster-add { background: none; border: 0; color: var(--muted); }
+.roster-plus { width: 54px; height: 54px; margin-top: 4px; border-radius: 50%; border: 2px dashed #475569; display: grid; place-items: center; font-size: 1.6rem; }
+
+.char-card { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.char-card h3 { margin: 6px 0 0 !important; }
+.char-title { color: #facc15; font-weight: 800; }
+.char-gear { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; margin: 12px 0; text-align: left; }
+.char-slot { display: flex; gap: 8px; align-items: center; background: var(--card2); border-radius: 12px; padding: 6px; }
+.char-slot b { display: block; font-size: .85rem; }
+.char-slot .gear-icon { width: 40px; height: 40px; }
+.gear-icon { width: 46px; height: 46px; flex: none; background: #0f172a; border-radius: 10px; overflow: visible; }
+.gear-none { width: 40px; height: 40px; flex: none; display: grid; place-items: center; background: #0f172a; border-radius: 10px; color: var(--muted); }
+.armory-preview { display: flex; gap: 14px; align-items: center; background: radial-gradient(circle at 25% 50%, #3b0764, var(--card2) 70%); border-radius: 14px; padding: 12px; }
+.armory-preview .hero-xxl { width: 120px; height: 120px; }
+.gear-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.gear-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; background: var(--card2); border: 2px solid transparent; border-radius: 12px; padding: 8px 4px; color: var(--text); font: inherit; font-size: .72rem; font-weight: 700; text-align: center; }
+.gear-btn.active { border-color: #facc15; box-shadow: 0 0 12px rgba(250,204,21,.35); }
+.gear-btn.locked { opacity: .45; }
+.gear-btn.locked .gear-icon { filter: grayscale(1) brightness(.6); }
+.gear-btn em { font-style: normal; color: #facc15; font-size: .68rem; }
+.armory h4 { margin: 14px 0 6px; }
+.armory .primary { margin-top: 14px; }
+.profile-actions { display: flex; gap: 8px; margin: 4px 0 10px; }
+.profile-head .hero-btn { margin-right: 4px; }
+.feature-who, .planned-by { display: flex; align-items: center; gap: 6px; }
+.award-winner { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.post-head { gap: 12px; }
+.comment { gap: 10px; }
+.board-row { gap: 12px; }
+.going { gap: 8px; }

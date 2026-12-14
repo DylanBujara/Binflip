@@ -76,6 +76,9 @@ your phone and use *Share → Add to Home Screen*.
 - **Hunts** tab: plan a bin store opening, garage sale run or thrift trip, RSVP, chat, add to calendar.
 - XP: brag a pull +10, post a find +5, sell a bragged item +25 and +1 per $1 profit,
   each reaction received +2, each comment +1, each hunt attended +15.
+- Characters: every player is a barbarian built from their emoji face plus gear unlocked by level
+  (weapons from a Splintered Club to the Worldsplitter, helms, shields, capes/auras; see `shared/gear.js`).
+  Equip it in the Armory (Settings → profile, or tap your character in the Crew tab). The server checks unlocks.
 - Scans, history and inventory still stay on your phone; only what you post goes to the crew.
 
 The free AI only works on the deployed site — `npm run dev` serves the UI but not `/api/analyze`

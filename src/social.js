@@ -1,6 +1,8 @@
 // Accounts, crews, the crew feed (pulls + food finds), reactions, trash talk, leaderboards, awards and meetups.
 // Talks to the Worker's /api routes (worker/social.js). Money goes to the server in USD and is shown in your currency.
 import { convert, formatMoney } from "./currency.js";
+import { levelInfo, SLOTS, GEAR, resolveGear, unlockedBetween } from "../shared/gear.js";
+import { hero, gearIcon, installHeroDefs } from "./hero.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -16,15 +18,6 @@ const MEETUP_KINDS = [
   ["thrift", "🛍️", "Thrift run"],
   ["pallet", "📦", "Pallet / liquidation"],
   ["other", "🎯", "Hunt"],
-];
-const LEVELS = [
-  [1, "Bin Rookie"],
-  [3, "Pallet Picker"],
-  [5, "Bargain Hunter"],
-  [8, "Flip Hustler"],
-  [12, "Resale Shark"],
-  [16, "Liquidation Lord"],
-  [20, "Bin Legend"],
 ];
 
 // Set by main.js
@@ -82,18 +75,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const fmtX = (m) => (m == null ? "" : m >= 100 ? "100×+" : `${m < 10 ? m.toFixed(1) : Math.round(m)}×`);
 
 // ---------- levels / XP ----------
-export function levelInfo(xp = 0) {
-  let lvl = 1;
-  let need = 100;
-  let acc = 0;
-  while (xp >= acc + need) {
-    acc += need;
-    lvl++;
-    need = Math.round(need * 1.2);
-  }
-  const title = [...LEVELS].reverse().find(([l]) => lvl >= l)[1];
-  return { lvl, into: xp - acc, need, title };
-}
+export { levelInfo };
 
 function renderMeChip() {
   const chip = $("me-chip");
@@ -104,10 +86,10 @@ function renderMeChip() {
   const { user, stats } = state.me;
   const L = levelInfo(stats.xp);
   chip.hidden = false;
-  chip.innerHTML = `<span class="me-avatar">${esc(user.avatar)}</span><span class="me-lvl">Lv ${L.lvl}</span><span class="xp-bar"><i style="width:${Math.round((L.into / L.need) * 100)}%"></i></span>`;
+  chip.innerHTML = `${hero({ ...user, xp: stats.xp }, "chip", { badge: false })}<span class="me-lvl">Lv ${L.lvl}</span><span class="xp-bar"><i style="width:${Math.round((L.into / L.need) * 100)}%"></i></span>`;
   const key = `binflip.level.${user.id}`;
   const prev = Number(localStorage.getItem(key) || 0);
-  if (prev && L.lvl > prev) levelUp(L);
+  if (prev && L.lvl > prev) levelUp(L, unlockedBetween(prev, L.lvl));
   localStorage.setItem(key, String(L.lvl));
 }
 
@@ -136,14 +118,101 @@ export function confetti(emojis = ["🎉", "💸", "🔥", "⭐", "🤑"]) {
   setTimeout(() => box.remove(), 3600);
 }
 
-function levelUp(L) {
+function levelUp(L, unlocked = []) {
   confetti(["⭐", "🏆", "🎉", "👑"]);
   const el = document.createElement("div");
   el.className = "level-up";
-  el.innerHTML = `<div class="lu-small">LEVEL UP!</div><div class="lu-big">Lv ${L.lvl}</div><div class="lu-title">${esc(L.title)}</div>`;
+  el.innerHTML = `<div class="lu-small">LEVEL UP!</div><div class="lu-big">Lv ${L.lvl}</div><div class="lu-title">${esc(L.title)}</div>${unlocked.length ? `<div class="lu-loot">🔓 ${unlocked.map(esc).join(" · ")}</div>` : ""}`;
   document.body.append(el);
+  if (unlocked.length) setTimeout(() => app.toast("New gear unlocked! Equip it in your Armory ⚔️"), 2700);
   navigator.vibrate?.([60, 40, 120]);
   setTimeout(() => el.remove(), 2600);
+}
+
+// ---------- characters ----------
+const postUser = (p) => ({ id: p.user_id, name: p.user_name, avatar: p.user_avatar, gear: p.user_gear, xp: p.user_xp });
+/** A tappable character: opens their character card. */
+const heroBtn = (u, size = "md") => `<button class="hero-btn" data-hero="${esc(u.id)}" type="button" aria-label="${esc(u.name || "Player")}">${hero(u, size)}</button>`;
+
+async function roster(force = false) {
+  const l = lobby();
+  if (!l) return [];
+  if (!force && state.roster?.lobby === l.id) return state.roster.members;
+  const { members } = await api(`lobbies/${l.id}/members`);
+  state.roster = { lobby: l.id, members };
+  return members;
+}
+
+async function openCharacter(userId) {
+  let u;
+  try {
+    u = (await roster()).find((m) => m.id === userId) || (await roster(true)).find((m) => m.id === userId);
+  } catch (err) {
+    return app.toast(err.message);
+  }
+  if (!u) return;
+  const mine = u.id === state.me?.user.id;
+  if (mine) u = { ...u, ...state.me.user, xp: state.me.stats.xp };
+  const L = levelInfo(u.xp);
+  const g = resolveGear(u.gear, L.lvl);
+  openSheet(`<div class="char-card">
+    ${hero(u, "xxl")}
+    <h3>${esc(u.name)}</h3>
+    <div class="char-title">Lv ${L.lvl} · ${esc(L.title)}</div>
+    <div class="xp-bar big"><i style="width:${Math.round((L.into / L.need) * 100)}%"></i></div>
+    <div class="muted small">${u.xp} XP · ${L.need - L.into} XP to Lv ${L.lvl + 1}</div>
+    <div class="char-gear">${SLOTS.map(([slot, label]) => {
+      const item = GEAR[slot].find((x) => x[0] === g[slot]);
+      return `<div class="char-slot">${gearIcon(slot, g[slot])}<div><span class="muted small">${label}</span><b>${esc(item[1])}</b></div></div>`;
+    }).join("")}</div>
+    ${mine ? `<button class="primary full" data-act="armory" type="button">⚔️ Open the Armory</button>` : ""}
+  </div>`);
+  $("sheet-body").querySelector('[data-act="armory"]')?.addEventListener("click", openArmory);
+}
+
+export function openArmory() {
+  if (!state.me) return;
+  const me = { ...state.me.user, xp: state.me.stats.xp };
+  const L = levelInfo(me.xp);
+  const pick = resolveGear(me.gear, L.lvl);
+  const draw = () => {
+    $("sheet-body").innerHTML = `<div class="armory">
+      <h3>⚔️ Armory</h3>
+      <div class="armory-preview">${hero({ ...me, gear: pick }, "xxl")}<div><b>${esc(me.name)}</b><div class="char-title">Lv ${L.lvl} · ${esc(L.title)}</div>
+        <p class="muted small">Level up to unlock heavier weapons and legendary gear. Your crew sees your character everywhere in the Crew tab.</p></div></div>
+      ${SLOTS.map(([slot, label]) => `<h4>${label}</h4><div class="gear-grid">${GEAR[slot].map(([id, name, need]) => {
+        const locked = need > L.lvl;
+        return `<button class="gear-btn ${pick[slot] === id ? "active" : ""} ${locked ? "locked" : ""}" data-slot="${slot}" data-id="${id}" type="button" ${locked ? "disabled" : ""}>
+          ${gearIcon(slot, id)}<span>${esc(name)}</span>${locked ? `<em>🔒 Lv ${need}</em>` : ""}</button>`;
+      }).join("")}</div>`).join("")}
+      <button class="primary full" data-act="save-gear" type="button">Equip ⚔️</button>
+    </div>`;
+    $("sheet-body").querySelectorAll(".gear-btn:not(.locked)").forEach((b) =>
+      b.addEventListener("click", () => {
+        pick[b.dataset.slot] = b.dataset.id;
+        navigator.vibrate?.(10);
+        draw();
+      }),
+    );
+    $("sheet-body").querySelector('[data-act="save-gear"]').addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try {
+        await api("me", { method: "PATCH", body: { gear: pick } });
+        state.me.user.gear = { ...pick };
+        state.roster = null;
+        closeSheet();
+        app.toast("Geared up ⚔️");
+        renderMeChip();
+        renderProfile();
+        renderView(currentView);
+      } catch (err) {
+        app.toast(err.message);
+        e.target.disabled = false;
+      }
+    });
+  };
+  openSheet("");
+  draw();
 }
 
 // ---------- auth screen ----------
@@ -389,6 +458,7 @@ function renderCrew() {
   }
   const tabs = [["feed", "🔥 Feed"], ["board", "🏆 Leaderboard"], ["awards", "🎖️ Awards"]];
   root.innerHTML = `${lobbyBar("crew")}
+    <div id="roster" class="roster"></div>
     <div class="chips crew-tabs">${tabs.map(([k, l]) => `<button class="chip ${state.crewTab === k ? "active" : ""}" data-crew-tab="${k}" type="button">${l}</button>`).join("")}</div>
     <div id="crew-body"></div>`;
   bindLobbyForms(root);
@@ -398,9 +468,27 @@ function renderCrew() {
       renderCrew();
     }),
   );
+  drawRoster();
   if (state.crewTab === "feed") renderFeed();
   if (state.crewTab === "board") renderBoard();
   if (state.crewTab === "awards") renderAwards();
+}
+
+async function drawRoster() {
+  let members;
+  try {
+    members = await roster(true);
+  } catch {
+    return;
+  }
+  const box = $("roster");
+  if (!box) return;
+  const meId = state.me.user.id;
+  box.innerHTML = members.map((m) => {
+    const u = m.id === meId ? { ...m, ...state.me.user, xp: state.me.stats.xp } : m;
+    return `<div class="roster-member ${m.id === meId ? "me" : ""}">${heroBtn(u, "lg")}<span class="roster-name">${esc(u.name)}</span><span class="roster-title">${esc(levelInfo(u.xp).title)}</span></div>`;
+  }).join("") + `<button class="roster-member roster-add" data-act="crew-menu-roster" type="button"><span class="roster-plus">+</span><span class="roster-name">Invite</span></button>`;
+  box.querySelector('[data-act="crew-menu-roster"]').addEventListener("click", openCrewMenu);
 }
 
 // ----- feed -----
@@ -465,7 +553,7 @@ function postCard(p) {
   const img = p.thumb ? `<button class="post-img" data-open-post="${esc(p.id)}" type="button"><img src="${esc(p.thumb)}" alt="">${
     p.kind === "pull" && p.rating != null ? `<span class="post-rating ${rcls(p.rating)}">${p.rating}<small>/10</small></span>` : ""}</button>` : "";
   return `<article class="post card">
-    <div class="post-head"><span class="avatar">${esc(p.user_avatar)}</span><div><b>${esc(p.user_name)}</b><div class="muted small">${p.kind === "pull" ? "flipped a pull" : "posted a find"} · ${timeAgo(p.created_at)}</div></div></div>
+    <div class="post-head">${heroBtn(postUser(p))}<div><b>${esc(p.user_name)}</b><div class="muted small">${p.kind === "pull" ? "flipped a pull" : "posted a find"} · ${timeAgo(p.created_at)}</div></div></div>
     ${img}
     ${p.item_name ? `<div class="post-title">${esc(p.item_name)}</div>` : ""}
     ${pullLine(p)}
@@ -529,7 +617,7 @@ async function openPost(postId) {
 
 function commentList(comments) {
   if (!comments.length) return `<p class="muted small center-text">No trash talk yet. Be the first 😈</p>`;
-  return comments.map((c) => `<div class="comment"><span class="avatar sm">${esc(c.user_avatar)}</span><div><b>${esc(c.user_name)}</b> <span class="muted small">${timeAgo(c.created_at)}</span>
+  return comments.map((c) => `<div class="comment">${heroBtn(postUser(c), "sm")}<div><b>${esc(c.user_name)}</b> <span class="muted small">${timeAgo(c.created_at)}</span>
     ${c.user_id === state.me?.user.id ? `<button class="ghost tiny" data-del-comment="${esc(c.id)}" type="button">✕</button>` : ""}<div>${esc(c.body)}</div></div></div>`).join("");
 }
 
@@ -577,7 +665,7 @@ function drawPost() {
   const { post: p, comments } = openPostData;
   const mine = p.user_id === state.me?.user.id;
   $("sheet-body").innerHTML = `<div class="post-detail">
-    <div class="post-head"><span class="avatar">${esc(p.user_avatar)}</span><div><b>${esc(p.user_name)}</b><div class="muted small">${new Date(p.created_at).toLocaleString()}</div></div></div>
+    <div class="post-head">${heroBtn(postUser(p))}<div><b>${esc(p.user_name)}</b><div class="muted small">${new Date(p.created_at).toLocaleString()}</div></div></div>
     ${p.image || p.thumb ? `<img class="modal-photo" src="${esc(p.image || p.thumb)}" alt="">` : ""}
     ${p.item_name ? `<h3>${esc(p.item_name)}</h3>` : ""}
     ${p.kind === "pull" && p.rating != null ? `<div class="verdict ${rcls(p.rating)}">Flip rating ${p.rating}/10${p.multiple ? ` · ${fmtX(p.multiple)} their money` : ""}</div>` : ""}
@@ -799,10 +887,10 @@ async function renderBoard() {
     </section>`;
   $("board").innerHTML = `
     <div class="podium">${order.map((i) => `<div class="pod p${i + 1} ${podium[i].user.id === meId ? "me" : ""}">
-      <div class="pod-medal">${medals[i]}</div><div class="avatar lg">${esc(podium[i].user.avatar)}</div>
+      <div class="pod-medal">${medals[i]}</div>${heroBtn(podium[i].user, "lg")}
       <div class="pod-name">${esc(podium[i].user.name)}</div><div class="pod-val">${show(podium[i])}</div><div class="pod-block">${i + 1}</div></div>`).join("")}</div>
     <div class="board-list">${rows.map((m, i) => `<div class="board-row ${m.user.id === meId ? "me" : ""}">
-      <span class="rank">${medals[i] || i + 1}</span><span class="avatar">${esc(m.user.avatar)}</span>
+      <span class="rank">${medals[i] || i + 1}</span>${heroBtn(m.user, "sm")}
       <div class="board-who"><b>${esc(m.user.name)}</b><div class="muted small">${m.sales} sold · ${plural(m.pulls, "pull")}${m.potential > 0 ? ` · ~${usd(m.potential)} on the shelf` : ""}</div></div>
       <span class="board-val">${show(m)}</span></div>`).join("")}</div>
     ${last ? `<p class="roast">🐌 <b>${esc(last.user.name)}</b> ${ROASTS[Math.floor(Date.now() / DAY) % ROASTS.length]}</p>` : ""}
@@ -892,7 +980,7 @@ function pullFeature(p, label, extra) {
     <div class="feature-label">${label}</div>
     <div class="feature-row">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : ""}<div>
       <b>${esc(p.item_name || p.caption || "A find")}</b>
-      <div class="muted small">${esc(p.user_avatar)} ${esc(p.user_name)}</div>
+      <div class="muted small feature-who">${hero(postUser(p), "sm", { badge: false })} ${esc(p.user_name)}</div>
       <div class="feature-val">${extra}</div></div></div></button>`;
 }
 
@@ -921,7 +1009,7 @@ async function renderAwards() {
     const won = best && ok(score(best));
     return `<div class="award ${won ? "won" : ""} ${won && best.user.id === state.me.user.id ? "mine" : ""}">
       <div class="award-emoji">${emoji}</div><div class="award-title">${title}</div><div class="muted small">${desc}</div>
-      ${won ? `<div class="award-winner">${esc(best.user.avatar)} ${esc(best.user.name)}</div><div class="award-val">${show(best)}</div>` : `<div class="muted small award-open">Up for grabs</div>`}
+      ${won ? `<div class="award-winner">${heroBtn(best.user, "md")}<span>${esc(best.user.name)}</span></div><div class="award-val">${show(best)}</div>` : `<div class="muted small award-open">Up for grabs</div>`}
     </div>`;
   }).join("");
   $("awards").innerHTML = `
@@ -988,8 +1076,8 @@ function drawMeetups() {
       <div class="meetup-when">🕗 ${when(m.starts_at)}</div>
       ${m.place ? `<div>📍 <a href="https://maps.google.com/?q=${encodeURIComponent(m.place)}" target="_blank" rel="noopener">${esc(m.place)}</a></div>` : ""}
       ${m.notes ? `<p class="post-caption">${esc(m.notes)}</p>` : ""}
-      <div class="muted small">Planned by ${esc(m.user_avatar)} ${esc(m.user_name)}</div>
-      <div class="going">${going.map((r) => `<span class="avatar sm" title="${esc(r.name)}">${esc(r.avatar)}</span>`).join("")}<span class="muted small">${going.length} going${maybe.length ? ` · ${maybe.length} maybe` : ""}</span></div>
+      <div class="muted small planned-by">Planned by ${heroBtn(postUser(m), "sm")} ${esc(m.user_name)}</div>
+      <div class="going">${going.map((r) => heroBtn(r, "sm")).join("")}<span class="muted small">${going.length} going${maybe.length ? ` · ${maybe.length} maybe` : ""}</span></div>
       <div class="rsvp">${[["going", "✅ I'm in"], ["maybe", "🤔 Maybe"], ["no", "❌ Can't"]].map(([s, l]) => `<button class="chip small ${mine === s ? "active" : ""}" data-rsvp="${s}" data-m="${esc(m.id)}" type="button">${l}</button>`).join("")}</div>
       <div class="meetup-actions">
         <button class="secondary small" data-mchat="${esc(m.id)}" type="button">💬 Chat${m.comment_count ? ` (${m.comment_count})` : ""}</button>
@@ -1121,7 +1209,7 @@ function renderProfile() {
   const L = levelInfo(stats.xp);
   box.innerHTML = `
     <div class="profile-head">
-      <button class="avatar xl" data-act="avatar" type="button" title="Change avatar">${esc(user.avatar)}</button>
+      <button class="hero-btn" data-act="armory" type="button" title="Armory">${hero({ ...user, xp: stats.xp }, "xl")}</button>
       <div class="profile-who">
         <input id="profile-name" value="${esc(user.name)}" maxlength="24" aria-label="Display name" />
         <div class="muted small">${esc(user.ident)}</div>
@@ -1138,6 +1226,10 @@ function renderProfile() {
       <div class="stat"><b>${signedUsd(stats.banked)}</b><span>Profit banked</span></div>
       <div class="stat"><b>${stats.reactions}</b><span>Reactions got</span></div>
     </div>
+    <div class="profile-actions">
+      <button class="primary" data-act="armory" type="button">⚔️ Armory</button>
+      <button class="secondary" data-act="avatar" type="button">🙂 Change face</button>
+    </div>
     <details class="rating-why"><summary>How to earn XP</summary>
       <p class="small">Brag a pull +10 · post a find +5 · mark a bragged item sold +25 and +1 per $1 profit · each reaction you get +2 · each comment +1 · each hunt you show up to +15</p></details>
     <button class="ghost small danger-text" data-act="logout" type="button">Sign out</button>`;
@@ -1153,6 +1245,7 @@ function renderProfile() {
       app.toast(err.message);
     }
   });
+  box.querySelectorAll('[data-act="armory"]').forEach((b) => b.addEventListener("click", openArmory));
   box.querySelector('[data-act="avatar"]').addEventListener("click", () => {
     openSheet(`<h3>Pick your avatar</h3><div class="avatar-grid">${AVATARS.map((a) => `<button class="avatar xl ${a === user.avatar ? "active" : ""}" data-av="${a}" type="button">${a}</button>`).join("")}</div>`);
     $("sheet-body").querySelectorAll("[data-av]").forEach((b) =>
@@ -1173,6 +1266,14 @@ function renderProfile() {
 let sheetOnClose = null;
 export function initSocial(deps) {
   app = { ...app, ...deps };
+  installHeroDefs();
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-hero]");
+    if (b) {
+      e.stopPropagation();
+      openCharacter(b.dataset.hero);
+    }
+  }, true);
   $("sheet-close").addEventListener("click", () => { sheetOnClose?.(); sheetOnClose = null; closeSheet(); });
   $("sheet").addEventListener("click", (e) => {
     if (e.target.id === "sheet") { sheetOnClose?.(); sheetOnClose = null; closeSheet(); }

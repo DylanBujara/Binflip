@@ -1,6 +1,7 @@
 // Accounts, crews (lobbies), the crew feed, reactions, comments, leaderboard stats and meetups.
 // Data lives in Cloudflare D1 (binding "DB"). All money is stored in USD; the app converts for display.
 import { SCHEMA } from "./schema.js";
+import { GEAR, SLOTS, levelInfo } from "../shared/gear.js";
 
 const DAY = 86400000;
 const SESSION_DAYS = 90;
@@ -65,10 +66,13 @@ function image(v, maxBytes) {
   return s;
 }
 
+// Columns added after launch: ALTER fails harmlessly when the column already exists.
+const MIGRATIONS = ["ALTER TABLE users ADD COLUMN gear TEXT", "ALTER TABLE users ADD COLUMN xp INTEGER NOT NULL DEFAULT 0"];
 let schemaReady = null;
 async function ensureSchema(db) {
   schemaReady ||= db
     .batch(SCHEMA.split(";").map((s) => s.trim()).filter(Boolean).map((s) => db.prepare(s)))
+    .then(() => Promise.all(MIGRATIONS.map((m) => db.prepare(m).run().catch(() => null))))
     .catch((err) => {
       schemaReady = null;
       throw err;
@@ -83,12 +87,12 @@ export async function currentUser(request, env) {
   if (!token || !env.DB) return null;
   await ensureSchema(env.DB);
   const row = await env.DB.prepare(
-    "SELECT u.id, u.name, u.avatar, u.ident, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+    "SELECT u.id, u.name, u.avatar, u.ident, u.gear, u.xp, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
   )
     .bind(await sha256(token))
     .first();
   if (!row || row.expires_at < now()) return null;
-  return { id: row.id, name: row.name, avatar: row.avatar, ident: row.ident, tokenHash: await sha256(token) };
+  return { id: row.id, name: row.name, avatar: row.avatar, ident: row.ident, gear: row.gear, xp: row.xp, tokenHash: await sha256(token) };
 }
 
 async function newSession(env, userId) {
@@ -196,7 +200,10 @@ async function me(user, env) {
   )
     .bind(user.id)
     .all();
-  return json({ user: { id: user.id, name: user.name, avatar: user.avatar, ident: user.ident }, stats: await lifetime(env, user.id), lobbies });
+  const stats = await lifetime(env, user.id);
+  // Cache XP on the user so friends see your level and gear.
+  if (stats.xp !== user.xp) await env.DB.prepare("UPDATE users SET xp = ? WHERE id = ?").bind(stats.xp, user.id).run();
+  return json({ user: { id: user.id, name: user.name, avatar: user.avatar, ident: user.ident, gear: parseGear(user.gear), xp: stats.xp }, stats, lobbies });
 }
 
 async function updateMe(req, user, env) {
@@ -204,8 +211,26 @@ async function updateMe(req, user, env) {
   const name = body.name != null ? clean(body.name, 24) : user.name;
   if (name.length < 2) fail(400, "Pick a name with at least 2 characters.");
   const avatar = body.avatar != null ? (AVATARS.includes(body.avatar) ? body.avatar : fail(400, "Pick an avatar from the list.")) : user.avatar;
-  await env.DB.prepare("UPDATE users SET name = ?, avatar = ? WHERE id = ?").bind(name, avatar, user.id).run();
+  let gear = user.gear;
+  if (body.gear != null) {
+    const { lvl } = levelInfo((await lifetime(env, user.id)).xp);
+    const picked = {};
+    for (const [slot] of SLOTS) {
+      const id = body.gear[slot];
+      if (id == null) continue;
+      const item = GEAR[slot].find((g) => g[0] === id);
+      if (!item) fail(400, "Unknown gear.");
+      if (item[2] > lvl) fail(403, `${item[1]} unlocks at level ${item[2]}.`);
+      picked[slot] = id;
+    }
+    gear = JSON.stringify(picked);
+  }
+  await env.DB.prepare("UPDATE users SET name = ?, avatar = ?, gear = ? WHERE id = ?").bind(name, avatar, gear, user.id).run();
   return json({ ok: true });
+}
+
+function parseGear(g) {
+  try { return g ? JSON.parse(g) : null; } catch { return null; }
 }
 
 // ---------- lobbies ----------
@@ -252,7 +277,7 @@ async function leaveLobby(lobbyId, user, env) {
 
 // ---------- feed ----------
 const POST_COLS =
-  "p.id, p.lobby_id, p.user_id, p.kind, p.scan_id, p.caption, p.item_name, p.thumb, p.paid_usd, p.value_usd, p.sold_usd, p.sold_at, p.rating, p.multiple, p.created_at, u.name AS user_name, u.avatar AS user_avatar";
+  "p.id, p.lobby_id, p.user_id, p.kind, p.scan_id, p.caption, p.item_name, p.thumb, p.paid_usd, p.value_usd, p.sold_usd, p.sold_at, p.rating, p.multiple, p.created_at, u.name AS user_name, u.avatar AS user_avatar, u.gear AS user_gear, u.xp AS user_xp";
 
 async function decoratePosts(env, posts, userId) {
   if (!posts.length) return posts;
@@ -316,7 +341,7 @@ async function createPost(req, lobbyId, user, env) {
   await env.DB.prepare(`INSERT INTO posts (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`)
     .bind(...cols.map((c) => post[c]))
     .run();
-  return json({ post: { ...post, image: undefined, user_name: user.name, user_avatar: user.avatar, reactions: {}, comment_count: 0 } });
+  return json({ post: { ...post, image: undefined, user_name: user.name, user_avatar: user.avatar, user_gear: user.gear, user_xp: user.xp, reactions: {}, comment_count: 0 } });
 }
 
 async function ownPost(env, postId, userId) {
@@ -377,7 +402,7 @@ async function react(req, postId, user, env) {
 // ---------- comments (on posts and meetups) ----------
 async function commentsFor(env, col, id) {
   const { results } = await env.DB.prepare(
-    `SELECT c.id, c.user_id, c.body, c.created_at, u.name AS user_name, u.avatar AS user_avatar
+    `SELECT c.id, c.user_id, c.body, c.created_at, u.name AS user_name, u.avatar AS user_avatar, u.gear AS user_gear, u.xp AS user_xp
      FROM comments c JOIN users u ON u.id = c.user_id WHERE c.${col} = ? ORDER BY c.created_at LIMIT 300`,
   )
     .bind(id)
@@ -390,7 +415,7 @@ async function addComment(req, col, targetId, user, env) {
   if (!body) fail(400, "Say something!");
   const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM comments WHERE user_id = ? AND created_at > ?").bind(user.id, now() - 60000).first();
   if (recent.n >= 15) fail(429, "Easy on the trash talk. Wait a minute.");
-  const c = { id: uid(), user_id: user.id, body, created_at: now(), user_name: user.name, user_avatar: user.avatar };
+  const c = { id: uid(), user_id: user.id, body, created_at: now(), user_name: user.name, user_avatar: user.avatar, user_gear: user.gear, user_xp: user.xp };
   await env.DB.prepare(`INSERT INTO comments (id, ${col}, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)`).bind(c.id, targetId, user.id, body, c.created_at).run();
   return json({ comment: c });
 }
@@ -408,7 +433,7 @@ async function stats(url, lobbyId, user, env) {
   const until = num(url.searchParams.get("until")) ?? now() + DAY;
   const all = (sql, ...a) => env.DB.prepare(sql).bind(...a).all().then((r) => r.results);
   const [members, posts, reactions, comments, rsvps] = await Promise.all([
-    all("SELECT u.id, u.name, u.avatar FROM members m JOIN users u ON u.id = m.user_id WHERE m.lobby_id = ?", lobbyId),
+    all("SELECT u.id, u.name, u.avatar, u.gear, u.xp FROM members m JOIN users u ON u.id = m.user_id WHERE m.lobby_id = ?", lobbyId),
     all(
       `SELECT ${POST_COLS} FROM posts p JOIN users u ON u.id = p.user_id
        WHERE p.lobby_id = ? AND ((p.created_at >= ? AND p.created_at < ?) OR (p.sold_at >= ? AND p.sold_at < ?))`,
@@ -468,6 +493,17 @@ async function stats(url, lobbyId, user, env) {
   });
 }
 
+/** The crew roster: everyone's character (avatar, gear, level). */
+async function members(lobbyId, user, env) {
+  await requireMember(env, lobbyId, user.id);
+  const { results } = await env.DB.prepare(
+    "SELECT u.id, u.name, u.avatar, u.gear, u.xp, m.joined_at FROM members m JOIN users u ON u.id = m.user_id WHERE m.lobby_id = ? ORDER BY u.xp DESC",
+  )
+    .bind(lobbyId)
+    .all();
+  return json({ members: results.map((m) => ({ ...m, gear: parseGear(m.gear), title: levelInfo(m.xp).title })) });
+}
+
 /** Every pull's time in a window, for the "buys per week" chart. */
 async function trend(url, lobbyId, user, env) {
   await requireMember(env, lobbyId, user.id);
@@ -484,7 +520,7 @@ async function trend(url, lobbyId, user, env) {
 async function listMeetups(lobbyId, user, env) {
   await requireMember(env, lobbyId, user.id);
   const { results: meetups } = await env.DB.prepare(
-    `SELECT m.*, u.name AS user_name, u.avatar AS user_avatar,
+    `SELECT m.*, u.name AS user_name, u.avatar AS user_avatar, u.gear AS user_gear, u.xp AS user_xp,
             (SELECT COUNT(*) FROM comments WHERE meetup_id = m.id) AS comment_count
      FROM meetups m JOIN users u ON u.id = m.user_id
      WHERE m.lobby_id = ? AND m.starts_at > ? ORDER BY m.starts_at LIMIT 50`,
@@ -494,12 +530,12 @@ async function listMeetups(lobbyId, user, env) {
   if (meetups.length) {
     const ids = meetups.map((m) => m.id);
     const { results: rs } = await env.DB.prepare(
-      `SELECT r.meetup_id, r.status, u.id, u.name, u.avatar FROM rsvps r JOIN users u ON u.id = r.user_id WHERE r.meetup_id IN (${ids.map(() => "?").join(",")})`,
+      `SELECT r.meetup_id, r.status, u.id, u.name, u.avatar, u.gear, u.xp FROM rsvps r JOIN users u ON u.id = r.user_id WHERE r.meetup_id IN (${ids.map(() => "?").join(",")})`,
     )
       .bind(...ids)
       .all();
     for (const m of meetups) {
-      m.rsvps = rs.filter((r) => r.meetup_id === m.id).map(({ status, id, name, avatar }) => ({ status, id, name, avatar }));
+      m.rsvps = rs.filter((r) => r.meetup_id === m.id).map(({ status, id, name, avatar, gear, xp }) => ({ status, id, name, avatar, gear, xp }));
     }
   }
   return json({ meetups });
@@ -597,6 +633,7 @@ export async function handleSocial(request, env) {
     if ((p = route("GET", ["lobbies", ":", "feed"]))) return await feed(url, p[0], user, env);
     if ((p = route("POST", ["lobbies", ":", "posts"]))) return await createPost(request, p[0], user, env);
     if ((p = route("GET", ["lobbies", ":", "stats"]))) return await stats(url, p[0], user, env);
+    if ((p = route("GET", ["lobbies", ":", "members"]))) return await members(p[0], user, env);
     if ((p = route("GET", ["lobbies", ":", "trend"]))) return await trend(url, p[0], user, env);
     if ((p = route("GET", ["lobbies", ":", "meetups"]))) return await listMeetups(p[0], user, env);
     if ((p = route("POST", ["lobbies", ":", "meetups"]))) return await createMeetup(request, p[0], user, env);
