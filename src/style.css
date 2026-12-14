@@ -425,3 +425,15 @@ textarea { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #3
 .comment { gap: 10px; }
 .board-row { gap: 12px; }
 .going { gap: 8px; }
+
+/* ---- edit / delete own posts & comments ---- */
+.post-who { flex: 1; min-width: 0; }
+.post-menu { background: var(--card2); border: 0; color: var(--text); width: 36px; height: 36px; border-radius: 50%; font-size: 1.3rem; font-weight: 900; line-height: 1; flex: none; }
+.menu-list { display: grid; gap: 8px; margin-top: 12px; }
+.edit-thumb { width: 96px; height: 96px; object-fit: cover; border-radius: 12px; display: block; margin-bottom: 8px; }
+.comment-text { overflow-wrap: anywhere; }
+.comment-actions { display: flex; gap: 4px; justify-content: flex-end; margin-top: 2px; }
+.tiny-btn { padding: 2px 6px; font-size: .75rem; }
+.comment-edit { margin-top: 6px; }
+.comment-edit input { padding: 8px 10px; }
+.comment-edit .primary { padding: 8px 12px; }

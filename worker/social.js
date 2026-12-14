@@ -67,7 +67,12 @@ function image(v, maxBytes) {
 }
 
 // Columns added after launch: ALTER fails harmlessly when the column already exists.
-const MIGRATIONS = ["ALTER TABLE users ADD COLUMN gear TEXT", "ALTER TABLE users ADD COLUMN xp INTEGER NOT NULL DEFAULT 0"];
+const MIGRATIONS = [
+  "ALTER TABLE users ADD COLUMN gear TEXT",
+  "ALTER TABLE users ADD COLUMN xp INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE posts ADD COLUMN edited_at INTEGER",
+  "ALTER TABLE comments ADD COLUMN edited_at INTEGER",
+];
 let schemaReady = null;
 async function ensureSchema(db) {
   schemaReady ||= db
@@ -277,7 +282,7 @@ async function leaveLobby(lobbyId, user, env) {
 
 // ---------- feed ----------
 const POST_COLS =
-  "p.id, p.lobby_id, p.user_id, p.kind, p.scan_id, p.caption, p.item_name, p.thumb, p.paid_usd, p.value_usd, p.sold_usd, p.sold_at, p.rating, p.multiple, p.created_at, u.name AS user_name, u.avatar AS user_avatar, u.gear AS user_gear, u.xp AS user_xp";
+  "p.id, p.lobby_id, p.user_id, p.kind, p.scan_id, p.caption, p.item_name, p.thumb, p.paid_usd, p.value_usd, p.sold_usd, p.sold_at, p.rating, p.multiple, p.created_at, p.edited_at, u.name AS user_name, u.avatar AS user_avatar, u.gear AS user_gear, u.xp AS user_xp";
 
 async function decoratePosts(env, posts, userId) {
   if (!posts.length) return posts;
@@ -345,7 +350,7 @@ async function createPost(req, lobbyId, user, env) {
 }
 
 async function ownPost(env, postId, userId) {
-  const p = await env.DB.prepare("SELECT id, user_id, lobby_id, sold_usd FROM posts WHERE id = ?").bind(postId).first();
+  const p = await env.DB.prepare("SELECT id, user_id, lobby_id, kind, sold_usd, sold_at FROM posts WHERE id = ?").bind(postId).first();
   if (!p) fail(404, "Post not found.");
   if (p.user_id !== userId) fail(403, "That's not your post.");
   return p;
@@ -354,15 +359,38 @@ async function ownPost(env, postId, userId) {
 async function updatePost(req, postId, user, env) {
   const p = await ownPost(env, postId, user.id);
   const b = await req.json();
-  const sold = num(b.sold_usd);
-  const soldAt = sold == null ? null : p.sold_usd != null ? null : num(b.sold_at) || now();
-  await env.DB.prepare(
-    `UPDATE posts SET sold_usd = ?, sold_at = CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(?, sold_at) END,
-       paid_usd = COALESCE(?, paid_usd), caption = COALESCE(?, caption) WHERE id = ?`,
-  )
-    .bind(sold, sold, soldAt, num(b.paid_usd), b.caption != null ? clean(b.caption, 280) : null, postId)
-    .run();
-  return json({ ok: true });
+  // Only the fields sent are changed: a caption edit leaves the sale alone, and vice versa.
+  const sets = [];
+  const vals = [];
+  if ("sold_usd" in b) {
+    const sold = num(b.sold_usd);
+    sets.push("sold_usd = ?", "sold_at = ?");
+    vals.push(sold, sold == null ? null : p.sold_usd != null ? p.sold_at : num(b.sold_at) || now());
+  }
+  if ("paid_usd" in b && num(b.paid_usd) != null) {
+    sets.push("paid_usd = ?");
+    vals.push(num(b.paid_usd));
+  }
+  let edited = false;
+  if ("caption" in b) {
+    sets.push("caption = ?");
+    vals.push(clean(b.caption, 280) || null);
+    edited = true;
+  }
+  if ("item_name" in b && p.kind === "pull") {
+    const name = clean(b.item_name, 120);
+    if (!name) fail(400, "The item needs a name.");
+    sets.push("item_name = ?");
+    vals.push(name);
+    edited = true;
+  }
+  if (edited) {
+    sets.push("edited_at = ?");
+    vals.push(now());
+  }
+  if (!sets.length) return json({ ok: true });
+  await env.DB.prepare(`UPDATE posts SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, postId).run();
+  return json({ ok: true, edited_at: edited ? vals[vals.length - 1] : undefined });
 }
 
 async function deletePost(postId, user, env) {
@@ -402,7 +430,7 @@ async function react(req, postId, user, env) {
 // ---------- comments (on posts and meetups) ----------
 async function commentsFor(env, col, id) {
   const { results } = await env.DB.prepare(
-    `SELECT c.id, c.user_id, c.body, c.created_at, u.name AS user_name, u.avatar AS user_avatar, u.gear AS user_gear, u.xp AS user_xp
+    `SELECT c.id, c.user_id, c.body, c.created_at, c.edited_at, u.name AS user_name, u.avatar AS user_avatar, u.gear AS user_gear, u.xp AS user_xp
      FROM comments c JOIN users u ON u.id = c.user_id WHERE c.${col} = ? ORDER BY c.created_at LIMIT 300`,
   )
     .bind(id)
@@ -418,6 +446,15 @@ async function addComment(req, col, targetId, user, env) {
   const c = { id: uid(), user_id: user.id, body, created_at: now(), user_name: user.name, user_avatar: user.avatar, user_gear: user.gear, user_xp: user.xp };
   await env.DB.prepare(`INSERT INTO comments (id, ${col}, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)`).bind(c.id, targetId, user.id, body, c.created_at).run();
   return json({ comment: c });
+}
+
+async function editComment(req, commentId, user, env) {
+  const body = clean((await req.json()).body, 500);
+  if (!body) fail(400, "Say something!");
+  const t = now();
+  const r = await env.DB.prepare("UPDATE comments SET body = ?, edited_at = ? WHERE id = ? AND user_id = ?").bind(body, t, commentId, user.id).run();
+  if (!r.meta.changes) fail(404, "Comment not found.");
+  return json({ ok: true, body, edited_at: t });
 }
 
 async function deleteComment(commentId, user, env) {
@@ -645,6 +682,7 @@ export async function handleSocial(request, env) {
       await postLobby(env, p[0], user.id);
       return await addComment(request, "post_id", p[0], user, env);
     }
+    if ((p = route("PATCH", ["comments", ":"]))) return await editComment(request, p[0], user, env);
     if ((p = route("DELETE", ["comments", ":"]))) return await deleteComment(p[0], user, env);
     if ((p = route("GET", ["meetups", ":", "comments"]))) {
       await meetupLobby(env, p[0], user.id);

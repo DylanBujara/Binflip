@@ -553,7 +553,8 @@ function postCard(p) {
   const img = p.thumb ? `<button class="post-img" data-open-post="${esc(p.id)}" type="button"><img src="${esc(p.thumb)}" alt="">${
     p.kind === "pull" && p.rating != null ? `<span class="post-rating ${rcls(p.rating)}">${p.rating}<small>/10</small></span>` : ""}</button>` : "";
   return `<article class="post card">
-    <div class="post-head">${heroBtn(postUser(p))}<div><b>${esc(p.user_name)}</b><div class="muted small">${p.kind === "pull" ? "flipped a pull" : "posted a find"} · ${timeAgo(p.created_at)}</div></div></div>
+    <div class="post-head">${heroBtn(postUser(p))}<div class="post-who"><b>${esc(p.user_name)}</b><div class="muted small">${p.kind === "pull" ? "flipped a pull" : "posted a find"} · ${timeAgo(p.created_at)}${p.edited_at ? " · edited" : ""}</div></div>
+      ${p.user_id === state.me?.user.id ? `<button class="post-menu" data-post-menu="${esc(p.id)}" type="button" aria-label="Edit or delete">⋯</button>` : ""}</div>
     ${img}
     ${p.item_name ? `<div class="post-title">${esc(p.item_name)}</div>` : ""}
     ${pullLine(p)}
@@ -565,6 +566,70 @@ function postCard(p) {
 function bindPostCards(root) {
   root.querySelectorAll("[data-react]").forEach((b) => b.addEventListener("click", () => toggleReaction(b.dataset.post, b.dataset.react)));
   root.querySelectorAll("[data-open-post]").forEach((b) => b.addEventListener("click", () => openPost(b.dataset.openPost)));
+  root.querySelectorAll("[data-post-menu]").forEach((b) => b.addEventListener("click", () => postMenu(b.dataset.postMenu)));
+}
+
+// ----- edit / delete your own posts -----
+const findPost = (id) => state.feed.find((x) => x.id === id) || (openPostData?.post.id === id ? openPostData.post : null);
+
+function postMenu(id) {
+  const p = findPost(id);
+  if (!p) return;
+  openSheet(`<h3>Your post</h3>
+    <p class="muted small">${esc(p.item_name || p.caption || "Photo post")}</p>
+    <div class="menu-list">
+      <button class="secondary full" data-act="edit" type="button">✏️ Edit post</button>
+      <button class="danger full" data-act="delete" type="button">🗑️ Delete post</button>
+    </div>`);
+  $("sheet-body").querySelector('[data-act="edit"]').addEventListener("click", () => editPost(id));
+  $("sheet-body").querySelector('[data-act="delete"]').addEventListener("click", () => deletePost(id));
+}
+
+function editPost(id, { reopen = false } = {}) {
+  const p = findPost(id);
+  if (!p) return;
+  openSheet(`<h3>✏️ Edit post</h3>
+    ${p.thumb ? `<img class="edit-thumb" src="${esc(p.thumb)}" alt="">` : ""}
+    <form id="edit-post">
+      ${p.kind === "pull" ? `<label class="field"><span>Item</span><input name="item_name" maxlength="120" value="${esc(p.item_name || "")}" required /></label>` : ""}
+      <label class="field"><span>Caption</span><textarea name="caption" maxlength="280" rows="3" placeholder="Say something…">${esc(p.caption || "")}</textarea></label>
+      <button class="primary full" type="submit">Save</button>
+    </form>`);
+  const form = $("edit-post");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const body = { caption: form.caption.value.trim() };
+    if (p.kind === "pull") body.item_name = form.item_name.value.trim();
+    form.querySelector("button").disabled = true;
+    try {
+      const r = await api(`posts/${id}`, { method: "PATCH", body });
+      for (const target of [state.feed.find((x) => x.id === id), openPostData?.post.id === id ? openPostData.post : null]) {
+        if (target) Object.assign(target, { caption: body.caption || null, item_name: body.item_name ?? target.item_name, edited_at: r.edited_at || Date.now() });
+      }
+      app.toast("Post updated ✓");
+      if (reopen && openPostData?.post.id === id) {
+        openSheet("");
+        drawPost();
+      } else closeSheet();
+      if (currentView === "crew" && state.crewTab === "feed") drawFeed();
+    } catch (err) {
+      app.toast(err.message);
+      form.querySelector("button").disabled = false;
+    }
+  });
+}
+
+async function deletePost(id) {
+  if (!confirm("Delete this post from the crew? Its reactions and comments go too.")) return;
+  try {
+    await api(`posts/${id}`, { method: "DELETE" });
+    state.feed = state.feed.filter((x) => x.id !== id);
+    closeSheet();
+    app.toast("Post deleted");
+    if (currentView === "crew" && state.crewTab === "feed") drawFeed();
+  } catch (err) {
+    app.toast(err.message);
+  }
 }
 
 async function toggleReaction(postId, emoji) {
@@ -617,8 +682,10 @@ async function openPost(postId) {
 
 function commentList(comments) {
   if (!comments.length) return `<p class="muted small center-text">No trash talk yet. Be the first 😈</p>`;
-  return comments.map((c) => `<div class="comment">${heroBtn(postUser(c), "sm")}<div><b>${esc(c.user_name)}</b> <span class="muted small">${timeAgo(c.created_at)}</span>
-    ${c.user_id === state.me?.user.id ? `<button class="ghost tiny" data-del-comment="${esc(c.id)}" type="button">✕</button>` : ""}<div>${esc(c.body)}</div></div></div>`).join("");
+  const meId = state.me?.user.id;
+  return comments.map((c) => `<div class="comment">${heroBtn(postUser(c), "sm")}<div class="comment-body" data-comment="${esc(c.id)}"><b>${esc(c.user_name)}</b> <span class="muted small">${timeAgo(c.created_at)}${c.edited_at ? " · edited" : ""}</span>
+    <div class="comment-text">${esc(c.body)}</div>
+    ${c.user_id === meId ? `<div class="comment-actions"><button class="ghost tiny-btn" data-edit-comment="${esc(c.id)}" type="button">Edit</button><button class="ghost tiny-btn danger-text" data-del-comment="${esc(c.id)}" type="button">Delete</button></div>` : ""}</div></div>`).join("");
 }
 
 function commentBox() {
@@ -653,10 +720,37 @@ function bindComments(root, postPath, list, redraw) {
   });
   root.querySelectorAll("[data-del-comment]").forEach((b) =>
     b.addEventListener("click", async () => {
-      await api(`comments/${b.dataset.delComment}`, { method: "DELETE" }).catch((e) => app.toast(e.message));
-      const i = list.findIndex((c) => c.id === b.dataset.delComment);
-      if (i >= 0) list.splice(i, 1);
-      redraw();
+      if (!confirm("Delete this comment?")) return;
+      try {
+        await api(`comments/${b.dataset.delComment}`, { method: "DELETE" });
+        const i = list.findIndex((c) => c.id === b.dataset.delComment);
+        if (i >= 0) list.splice(i, 1);
+        redraw();
+      } catch (err) {
+        app.toast(err.message);
+      }
+    }),
+  );
+  root.querySelectorAll("[data-edit-comment]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const c = list.find((x) => x.id === b.dataset.editComment);
+      const box = root.querySelector(`[data-comment="${CSS.escape(c.id)}"]`);
+      box.querySelector(".comment-text").outerHTML = `<form class="inline-form comment-edit"><input name="body" maxlength="500" value="${esc(c.body)}" required /><button class="primary" type="submit">Save</button></form>`;
+      box.querySelector(".comment-actions").innerHTML = `<button class="ghost tiny-btn" data-cancel type="button">Cancel</button>`;
+      box.querySelector("[data-cancel]").addEventListener("click", redraw);
+      const input = box.querySelector("input");
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      box.querySelector("form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          const r = await api(`comments/${c.id}`, { method: "PATCH", body: { body: input.value } });
+          Object.assign(c, { body: r.body, edited_at: r.edited_at });
+          redraw();
+        } catch (err) {
+          app.toast(err.message);
+        }
+      });
     }),
   );
 }
@@ -665,7 +759,7 @@ function drawPost() {
   const { post: p, comments } = openPostData;
   const mine = p.user_id === state.me?.user.id;
   $("sheet-body").innerHTML = `<div class="post-detail">
-    <div class="post-head">${heroBtn(postUser(p))}<div><b>${esc(p.user_name)}</b><div class="muted small">${new Date(p.created_at).toLocaleString()}</div></div></div>
+    <div class="post-head">${heroBtn(postUser(p))}<div><b>${esc(p.user_name)}</b><div class="muted small">${new Date(p.created_at).toLocaleString()}${p.edited_at ? " · edited" : ""}</div></div></div>
     ${p.image || p.thumb ? `<img class="modal-photo" src="${esc(p.image || p.thumb)}" alt="">` : ""}
     ${p.item_name ? `<h3>${esc(p.item_name)}</h3>` : ""}
     ${p.kind === "pull" && p.rating != null ? `<div class="verdict ${rcls(p.rating)}">Flip rating ${p.rating}/10${p.multiple ? ` · ${fmtX(p.multiple)} their money` : ""}</div>` : ""}
@@ -675,7 +769,7 @@ function drawPost() {
     <h4>Trash talk</h4>
     <div class="comments">${commentList(comments)}</div>
     ${commentBox()}
-    ${mine ? `<div class="modal-foot"><span></span><button class="ghost small danger-text" data-act="del-post" type="button">Delete post</button></div>` : ""}
+    ${mine ? `<div class="modal-foot"><button class="ghost small" data-act="edit-post" type="button">✏️ Edit post</button><button class="ghost small danger-text" data-act="del-post" type="button">🗑️ Delete post</button></div>` : ""}
   </div>`;
   const root = $("sheet-body").querySelector(".post-detail");
   root.querySelectorAll("[data-react]").forEach((b) => b.addEventListener("click", () => toggleReaction(b.dataset.post, b.dataset.react)));
@@ -687,17 +781,8 @@ function drawPost() {
     drawPost();
     if (currentView === "crew" && state.crewTab === "feed") drawFeed();
   });
-  root.querySelector('[data-act="del-post"]')?.addEventListener("click", async () => {
-    if (!confirm("Delete this post from the crew?")) return;
-    try {
-      await api(`posts/${p.id}`, { method: "DELETE" });
-      state.feed = state.feed.filter((x) => x.id !== p.id);
-      closeSheet();
-      if (currentView === "crew") drawFeed();
-    } catch (err) {
-      app.toast(err.message);
-    }
-  });
+  root.querySelector('[data-act="edit-post"]')?.addEventListener("click", () => editPost(p.id, { reopen: true }));
+  root.querySelector('[data-act="del-post"]')?.addEventListener("click", () => deletePost(p.id));
 }
 
 // ----- photo post composer -----
