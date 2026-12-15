@@ -93,15 +93,13 @@ document.querySelectorAll(".tab").forEach((btn) =>
   btn.addEventListener("click", () => {
     // Already on the scan screen? Then the big Scan n' Sell button opens the camera straight away.
     if (btn.dataset.view === "scan" && currentView === "scan") $("camera-input").click();
+    else if (btn.dataset.view === "settings" && currentView === "settings" && settingsPage) openSettingsPage(null);
     else showView(btn.dataset.view);
   }),
 );
-$("settings-btn").addEventListener("click", () => {
-  if (currentView === "settings" && settingsPage) return openSettingsPage(null);
-  showView(currentView === "settings" ? "scan" : "settings");
-});
 
-const TITLES = { scan: "Scan n' Sell", history: "History", inventory: "Inventory", crew: "Crew", meetups: "Hunts", settings: "Settings" };
+
+const TITLES = { scan: "Scan n' Sell", history: "History", inventory: "Inventory", crew: "Crew", settings: "You" };
 const PAGE_TITLES = { account: "My Account", ai: "AI & Pricing", region: "Region & Currency", market: "Market Data", data: "Data & Storage" };
 function setTitle() {
   const inPage = currentView === "settings" && settingsPage;

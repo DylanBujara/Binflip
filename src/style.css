@@ -612,3 +612,14 @@ body[data-view="crew"] main { padding-bottom: calc(var(--tabbar) + 76px + env(sa
 .hero .h-spin { transform-box: fill-box; transform-origin: center; animation: spin 12s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .hero svg * { animation: none !important; } }
 
+
+/* hunts inside the crew chat */
+.next-hunt { width: calc(100% + 28px); margin: 0 -14px; display: flex; align-items: center; gap: 8px; background: var(--panel); border: 0; border-top: 1px solid var(--line); color: var(--text); padding: 0 14px; height: 34px; font-size: .8rem; text-align: left; }
+.next-hunt:hover { background: var(--card2); }
+.next-hunt > .ic:first-child { color: var(--good); }
+.next-hunt b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--head); }
+.next-hunt span { color: var(--muted); white-space: nowrap; margin-left: auto; }
+.hunt-msg .msg-text { display: flex; align-items: center; gap: 6px; font-size: .88rem; }
+.hunt-msg .event { margin-top: 6px; max-width: 440px; background: var(--panel); border-left: 4px solid var(--good); border-radius: 4px; }
+.hunt-msg .event.past { border-left-color: var(--line); }
+.msg.flash { background: rgba(88,101,242,.18); transition: background .6s; }

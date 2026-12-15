@@ -82,10 +82,14 @@ your phone and use *Share → Add to Home Screen*.
   photos (food finds, hauls). Tap a message to react, reply in a thread, or edit/delete your own.
   This week's top 3 is pinned under the channel header; tap it for the full weekly / monthly / yearly
   leaderboard, charts and awards. Profit counts when you mark a shared item Sold in Inventory.
-- **Hunts** tab: plan a bin store opening, garage sale run or thrift trip, RSVP, chat, add to calendar.
+- **Hunts** live inside the crew channel: **+** → Plan a hunt (bin store opening, garage sale run, thrift
+  trip) posts an event card into the chat where everyone can RSVP, open its own chat, or add it to their
+  calendar. The next hunt is pinned under the leaderboard; the calendar button in the channel header lists
+  them all.
+- **You** tab: your profile, character and all settings.
 - XP: share a pull +10, post a photo +5, sell a shared item +25 and +1 per $1 profit,
   each reaction received +2, each chat message or reply +1, each hunt attended +15.
-- **Settings** is split into sections like Discord's: My Account, Character & Armory, AI & Pricing
+- **Settings** (the You tab) is split into sections like Discord's: My Account, Character & Armory, AI & Pricing
   (engine + your area), Region & Currency, Market Data, Data & Storage. Changes save as you make them.
 - Characters: pick a race (Human, Dwarf or Skeleton) and skin tone / eye fire, then gear up with what
   your level unlocks: weapon, armor, helm, shield and cape/aura are drawn on the body (`src/hero.js`,

@@ -1,4 +1,4 @@
-// Accounts, crews, the crew feed (pulls + food finds), reactions, trash talk, leaderboards, awards and meetups.
+// Accounts, crews, the crew channel (chat, pulls, photos, hunts), reactions, threads, leaderboards and awards.
 // Talks to the Worker's /api routes (worker/social.js). Money goes to the server in USD and is shown in your currency.
 import { convert, formatMoney } from "./currency.js";
 import { levelInfo, SLOTS, GEAR, RACES, TONES, resolveGear, unlockedBetween } from "../shared/gear.js";
@@ -461,7 +461,6 @@ function closeSheet() {
 export function renderView(name) {
   currentView = name;
   if (name === "crew") renderCrew();
-  if (name === "meetups") renderMeetups();
   renderUnread();
 }
 
@@ -494,6 +493,7 @@ function renderCrew() {
         <span class="pin-ranks" id="pin-ranks"><span class="muted small">Loading…</span></span>
         ${icon("chevronRight", "pin-go")}
       </button>
+      <button class="next-hunt" id="next-hunt" type="button" hidden></button>
     </div>
     <div id="chat" class="chat"><p class="muted center-text">Loading…</p></div>
     <form class="composer" id="composer" autocomplete="off">
@@ -517,6 +517,7 @@ function channelHead() {
   return `<div class="channel-head">
     <button class="channel-name" data-act="crew-menu" type="button">${icon("hash")}<b>${esc(slug(l.name))}</b>${icon("chevronDown", "ic-sm")}</button>
     <div class="channel-tools">
+      <button class="icon-btn" data-act="events" type="button" aria-label="Hunts">${icon("calendar")}<span id="event-count"></span></button>
       <button class="icon-btn" data-act="members" type="button" aria-label="Members">${icon("users")}<span>${l.member_count}</span></button>
       <button class="icon-btn" data-act="invite" type="button" aria-label="Invite">${icon("invite")}</button>
     </div>
@@ -525,6 +526,7 @@ function channelHead() {
 function bindChannelHead(root) {
   root.querySelector('.channel-head [data-act="crew-menu"]').addEventListener("click", openCrewMenu);
   root.querySelector('.channel-head [data-act="members"]').addEventListener("click", openMembers);
+  root.querySelector('.channel-head [data-act="events"]').addEventListener("click", openEvents);
   root.querySelector('.channel-head [data-act="invite"]').addEventListener("click", shareInvite);
 }
 
@@ -590,9 +592,13 @@ async function loadChat({ older = false, quiet = false } = {}) {
   const chat = $("chat");
   try {
     const before = older && state.feed.length ? state.feed[state.feed.length - 1].created_at : "";
-    const { posts } = await api(`lobbies/${l.id}/feed${before ? `?before=${before}` : ""}`);
+    const [{ posts }, hunts] = await Promise.all([
+      api(`lobbies/${l.id}/feed${before ? `?before=${before}` : ""}`),
+      older ? null : api(`lobbies/${l.id}/meetups`).catch(() => null),
+    ]);
     if (lobby()?.id !== l.id || currentView !== "crew" || !$("chat")) return;
-    const sig = JSON.stringify(state.feed);
+    const sig = JSON.stringify([state.feed, state.meetups]);
+    if (hunts) state.meetups = hunts.meetups;
     if (older) {
       state.feed = [...state.feed, ...posts];
       state.feedDone = posts.length < 20;
@@ -606,7 +612,7 @@ async function loadChat({ older = false, quiet = false } = {}) {
     }
     localStorage.setItem(seenKey(l.id), String(Math.max(Date.now(), state.feed[0]?.created_at || 0)));
     renderUnread();
-    if (quiet && sig === JSON.stringify(state.feed)) return;
+    if (quiet && sig === JSON.stringify([state.feed, state.meetups])) return;
     const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 120;
     const fromBottom = document.documentElement.scrollHeight - window.scrollY;
     drawChat();
@@ -639,7 +645,10 @@ const replies = (n) => `${n} ${n === 1 ? "reply" : "replies"}`;
 function drawChat() {
   const chat = $("chat");
   if (!chat) return;
-  const msgs = [...state.feed].reverse();
+  const oldest = state.feedDone ? 0 : state.feed[state.feed.length - 1]?.created_at ?? 0;
+  const hunts = (state.meetups || []).filter((m) => m.created_at >= oldest).map((m) => ({ ...m, kind: "hunt", hunt: m }));
+  const msgs = [...state.feed].reverse().concat(hunts).sort((a, b) => a.created_at - b.created_at);
+  drawNextHunt();
   if (!msgs.length) {
     chat.innerHTML = `<div class="chat-welcome">
       <div class="welcome-icon">${icon("hash")}</div>
@@ -652,19 +661,55 @@ function drawChat() {
   for (const p of msgs) {
     const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(p.created_at).toDateString();
     if (newDay) html += `<div class="day-sep"><span>${dayLabel(p.created_at)}</span></div>`;
-    const grouped = !newDay && prev.user_id === p.user_id && p.created_at - prev.created_at < 7 * 60000;
-    html += message(p, grouped);
+    const grouped = !newDay && p.kind !== "hunt" && prev.kind !== "hunt" && prev.user_id === p.user_id && p.created_at - prev.created_at < 7 * 60000;
+    html += p.kind === "hunt" ? huntMessage(p.hunt) : message(p, grouped);
     prev = p;
   }
   chat.innerHTML = html;
   chat.querySelector('[data-act="older"]')?.addEventListener("click", () => loadChat({ older: true }));
   bindPostCards(chat);
-  chat.querySelectorAll(".msg").forEach((m) =>
+  bindEvents(chat, redrawHunts);
+  chat.querySelectorAll(".msg:not(.hunt-msg)").forEach((m) =>
     m.addEventListener("click", (e) => {
       if (e.target.closest("button, a, input")) return;
       openMsgMenu(m.dataset.msg);
     }),
   );
+}
+
+/** A planned hunt, posted into the channel like a Discord event. */
+function huntMessage(m) {
+  return `<div class="msg hunt-msg" data-hunt="${esc(m.id)}">
+    <div class="msg-gutter">${heroBtn(postUser(m), "sm")}</div>
+    <div class="msg-main">
+      <div class="msg-head"><button class="msg-author" data-hero="${esc(m.user_id)}" type="button">${esc(m.user_name)}</button><span class="msg-time">${stamp(m.created_at)}</span></div>
+      <div class="msg-text muted">${icon("calendar", "ic-inline")} planned a hunt</div>
+      ${eventCard(m)}
+    </div>
+  </div>`;
+}
+
+/** Slim "next hunt" line under the pinned leaderboard; tap to jump to its card. */
+function drawNextHunt() {
+  const bar = $("next-hunt");
+  if (!bar) return;
+  const next = (state.meetups || []).filter((m) => m.starts_at > Date.now() - 3 * 3600000).sort((a, b) => a.starts_at - b.starts_at)[0];
+  const upcoming = (state.meetups || []).filter((m) => m.starts_at > Date.now() - 3 * 3600000).length;
+  if ($("event-count")) $("event-count").textContent = upcoming || "";
+  bar.hidden = !next;
+  if (!next) return;
+  const going = (next.rsvps || []).filter((r) => r.status === "going").length;
+  const d = new Date(next.starts_at);
+  bar.innerHTML = `${icon("calendar", "ic-inline")}<b>${esc(next.title)}</b><span>${d.toLocaleDateString(undefined, { weekday: "short" })} ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} · ${going} going</span>${icon("chevronRight", "pin-go")}`;
+  bar.onclick = () => {
+    const card = document.querySelector(`#chat [data-hunt="${CSS.escape(next.id)}"]`);
+    if (card) {
+      const top = card.getBoundingClientRect().top + window.scrollY - (document.querySelector(".crew-top")?.getBoundingClientRect().bottom || 0) - 8;
+      window.scrollTo({ top, behavior: "smooth" });
+      card.classList.add("flash");
+      setTimeout(() => card.classList.remove("flash"), 1200);
+    } else openEvents();
+  };
 }
 
 function message(p, grouped) {
@@ -862,11 +907,13 @@ function openAttachMenu() {
     <div class="menu-list">
       <button class="menu-item" data-act="post-find" type="button">${icon("box")}<span><b>Share a find</b><small>Pick something from your Inventory</small></span></button>
       <label class="menu-item">${icon("image")}<span><b>Upload a photo</b><small>Food find, today's haul, the line at the door</small></span><input id="attach-photo" type="file" accept="image/*" hidden /></label>
+      <button class="menu-item" data-act="hunt" type="button">${icon("calendar")}<span><b>Plan a hunt</b><small>Bin drop, garage sale crawl, thrift run. The crew can RSVP right here</small></span></button>
       <button class="menu-item" data-act="scan" type="button">${icon("camera")}<span><b>Scan something new</b><small>Rate it, then share it here</small></span></button>
     </div>`);
   const sheet = $("sheet-body");
   sheet.querySelector('[data-act="post-find"]').addEventListener("click", () => { closeSheet(); app.pickFind(lobby()); });
   sheet.querySelector('[data-act="scan"]').addEventListener("click", () => { closeSheet(); app.showView("scan"); });
+  sheet.querySelector('[data-act="hunt"]').addEventListener("click", openMeetupForm);
   $("attach-photo").addEventListener("change", (e) => {
     const f = e.target.files?.[0];
     if (f) openComposer(f);
@@ -1321,33 +1368,20 @@ async function renderAwards() {
   bindPostCards($("awards"));
 }
 
-// ---------- meetups ----------
-async function renderMeetups() {
-  const root = $("view-meetups");
-  if (!state.me) {
-    root.innerHTML = `<p class="muted center-text">Loading…</p>`;
-    refreshMe().then(() => currentView === "meetups" && state.me && renderMeetups());
-    return;
-  }
-  if (!lobby()) {
-    root.innerHTML = noLobby();
-    bindLobbyForms(root);
-    return;
-  }
-  root.innerHTML = `<div class="crew-top">${channelHead()}</div>
-    <div class="events-head"><div><b>Hunts</b><span class="muted small">Bin drops, garage sale crawls and thrift runs</span></div>
-      <button class="primary small" data-act="new-meetup" type="button">${icon("plus")} Create event</button></div>
-    <div id="meetup-list" class="event-list"><p class="muted center-text">Loading…</p></div>`;
-  bindChannelHead(root);
-  root.querySelector('[data-act="new-meetup"]').addEventListener("click", openMeetupForm);
-  let meetups;
+// ---------- hunts (crew events) ----------
+/** All upcoming hunts for the crew, like Discord's server Events list. */
+async function openEvents() {
+  openSheet(`<div class="events-head"><div><h3>Hunts</h3><span class="muted small">Bin drops, garage sale crawls and thrift runs</span></div>
+      <button class="primary small" data-act="new-meetup" type="button">${icon("plus")} Plan a hunt</button></div>
+    <div id="meetup-list" class="event-list"><p class="muted center-text">Loading…</p></div>`);
+  $("sheet-body").querySelector('[data-act="new-meetup"]').addEventListener("click", openMeetupForm);
+  if (state.meetups) drawMeetups();
   try {
-    ({ meetups } = await api(`lobbies/${lobby().id}/meetups`));
+    ({ meetups: state.meetups } = await api(`lobbies/${lobby().id}/meetups`));
   } catch (err) {
-    $("meetup-list").innerHTML = `<p class="muted center-text">${esc(err.message)}</p>`;
+    if ($("meetup-list")) $("meetup-list").innerHTML = `<p class="muted center-text">${esc(err.message)}</p>`;
     return;
   }
-  state.meetups = meetups;
   drawMeetups();
 }
 
@@ -1363,59 +1397,77 @@ function drawMeetups() {
   if (!list) return;
   const ms = state.meetups || [];
   if (!ms.length) {
-    list.innerHTML = `<div class="chat-welcome"><div class="welcome-icon">${icon("calendar")}</div><p class="muted">No hunts planned. Saturday bin drop? Garage sale crawl? Plan one and rally the crew.</p></div>`;
+    list.innerHTML = `<div class="chat-welcome"><div class="welcome-icon">${icon("calendar")}</div><p class="muted">No hunts planned. Saturday bin drop? Garage sale crawl? Plan one and the crew can RSVP right in the chat.</p></div>`;
     return;
   }
+  list.innerHTML = ms.map(eventCard).join("");
+  bindEvents(list, redrawHunts);
+}
+
+/** A hunt as a Discord-style event card (Hunts tab and crew chat). */
+function eventCard(m) {
   const meId = state.me.user.id;
-  list.innerHTML = ms.map((m) => {
-    const [, kindIcon, label] = MEETUP_KINDS.find(([k]) => k === m.kind) || MEETUP_KINDS[4];
-    const mine = (m.rsvps || []).find((r) => r.id === meId)?.status;
-    const going = (m.rsvps || []).filter((r) => r.status === "going");
-    const maybe = (m.rsvps || []).filter((r) => r.status === "maybe");
-    const past = m.starts_at < Date.now() - 3 * 3600000;
-    const live = !past && m.starts_at < Date.now();
-    return `<article class="event ${past ? "past" : ""}">
-      <div class="event-when ${live ? "live" : ""}">${icon("calendar", "ic-inline")} ${when(m.starts_at)}</div>
-      <div class="event-title"><span class="event-kind">${icon(kindIcon)}</span><div><h3>${esc(m.title)}</h3><div class="muted small">${esc(label)} · by ${esc(m.user_name)}</div></div></div>
-      ${m.place ? `<a class="event-place" href="https://maps.google.com/?q=${encodeURIComponent(m.place)}" target="_blank" rel="noopener">${icon("pin", "ic-inline")} ${esc(m.place)}</a>` : ""}
-      ${m.notes ? `<p class="event-notes">${esc(m.notes)}</p>` : ""}
-      <div class="going">${going.map((r) => heroBtn(r, "sm")).join("")}<span class="muted small">${going.length} going${maybe.length ? ` · ${maybe.length} maybe` : ""}</span></div>
-      <div class="rsvp">${[["going", "Going"], ["maybe", "Maybe"], ["no", "Can't go"]].map(([s, l]) => `<button class="rsvp-btn ${mine === s ? "active" : ""} rs-${s}" data-rsvp="${s}" data-m="${esc(m.id)}" type="button">${mine === s ? icon("check", "ic-inline") : ""}${l}</button>`).join("")}</div>
-      <div class="event-actions">
-        <button class="icon-text" data-mchat="${esc(m.id)}" type="button">${icon("thread")} Chat${m.comment_count ? ` · ${m.comment_count}` : ""}</button>
-        <button class="icon-text" data-ics="${esc(m.id)}" type="button">${icon("calendar")} Add to calendar</button>
-        ${m.user_id === meId ? `<button class="icon-text danger-text" data-mdel="${esc(m.id)}" type="button">${icon("trash")} Cancel</button>` : ""}
-      </div>
-    </article>`;
-  }).join("");
-  list.querySelectorAll("[data-rsvp]").forEach((b) =>
+  const [, kindIcon, label] = MEETUP_KINDS.find(([k]) => k === m.kind) || MEETUP_KINDS[4];
+  const mine = (m.rsvps || []).find((r) => r.id === meId)?.status;
+  const going = (m.rsvps || []).filter((r) => r.status === "going");
+  const maybe = (m.rsvps || []).filter((r) => r.status === "maybe");
+  const past = m.starts_at < Date.now() - 3 * 3600000;
+  const live = !past && m.starts_at < Date.now();
+  return `<article class="event ${past ? "past" : ""}" data-event="${esc(m.id)}">
+    <div class="event-when ${live ? "live" : ""}">${icon("calendar", "ic-inline")} ${when(m.starts_at)}</div>
+    <div class="event-title"><span class="event-kind">${icon(kindIcon)}</span><div><h3>${esc(m.title)}</h3><div class="muted small">${esc(label)} · by ${esc(m.user_name)}</div></div></div>
+    ${m.place ? `<a class="event-place" href="https://maps.google.com/?q=${encodeURIComponent(m.place)}" target="_blank" rel="noopener">${icon("pin", "ic-inline")} ${esc(m.place)}</a>` : ""}
+    ${m.notes ? `<p class="event-notes">${esc(m.notes)}</p>` : ""}
+    <div class="going">${going.map((r) => heroBtn(r, "sm")).join("")}<span class="muted small">${going.length} going${maybe.length ? ` · ${maybe.length} maybe` : ""}</span></div>
+    ${past ? "" : `<div class="rsvp">${[["going", "Going"], ["maybe", "Maybe"], ["no", "Can't go"]].map(([st, l]) => `<button class="rsvp-btn ${mine === st ? "active" : ""} rs-${st}" data-rsvp="${st}" data-m="${esc(m.id)}" type="button">${mine === st ? icon("check", "ic-inline") : ""}${l}</button>`).join("")}</div>`}
+    <div class="event-actions">
+      <button class="icon-text" data-mchat="${esc(m.id)}" type="button">${icon("thread")} Chat${m.comment_count ? ` · ${m.comment_count}` : ""}</button>
+      <button class="icon-text" data-ics="${esc(m.id)}" type="button">${icon("calendar")} Calendar</button>
+      ${m.user_id === meId ? `<button class="icon-text danger-text" data-mdel="${esc(m.id)}" type="button">${icon("trash")} Cancel</button>` : ""}
+    </div>
+  </article>`;
+}
+
+function bindEvents(root, redraw) {
+  const meId = state.me.user.id;
+  root.querySelectorAll("[data-rsvp]").forEach((b) =>
     b.addEventListener("click", async () => {
       try {
         await api(`meetups/${b.dataset.m}/rsvp`, { method: "POST", body: { status: b.dataset.rsvp } });
         const m = state.meetups.find((x) => x.id === b.dataset.m);
         m.rsvps = (m.rsvps || []).filter((r) => r.id !== meId);
-        m.rsvps.push({ ...state.me.user, status: b.dataset.rsvp });
+        m.rsvps.push({ ...state.me.user, xp: state.me.stats.xp, status: b.dataset.rsvp });
         if (b.dataset.rsvp === "going") navigator.vibrate?.(30);
-        drawMeetups();
+        redraw();
       } catch (err) {
         app.toast(err.message);
       }
     }),
   );
-  list.querySelectorAll("[data-mchat]").forEach((b) => b.addEventListener("click", () => openMeetupChat(b.dataset.mchat)));
-  list.querySelectorAll("[data-ics]").forEach((b) => b.addEventListener("click", () => downloadIcs(state.meetups.find((x) => x.id === b.dataset.ics))));
-  list.querySelectorAll("[data-mdel]").forEach((b) =>
+  root.querySelectorAll("[data-mchat]").forEach((b) => b.addEventListener("click", () => openMeetupChat(b.dataset.mchat)));
+  root.querySelectorAll("[data-ics]").forEach((b) => b.addEventListener("click", () => downloadIcs(state.meetups.find((x) => x.id === b.dataset.ics))));
+  root.querySelectorAll("[data-mdel]").forEach((b) =>
     b.addEventListener("click", async () => {
       if (!confirm("Cancel this hunt for everyone?")) return;
       try {
         await api(`meetups/${b.dataset.mdel}`, { method: "DELETE" });
         state.meetups = state.meetups.filter((x) => x.id !== b.dataset.mdel);
-        drawMeetups();
+        redraw();
       } catch (err) {
         app.toast(err.message);
       }
     }),
   );
+}
+
+/** Redraw whichever screen is showing hunts. */
+function redrawHunts() {
+  if (currentView === "crew") {
+    const y = window.scrollY;
+    drawChat();
+    window.scrollTo(0, y);
+  }
+  if ($("meetup-list")) drawMeetups();
 }
 
 function nextSaturday8() {
@@ -1456,7 +1508,7 @@ function openMeetupForm() {
       });
       closeSheet();
       confetti();
-      renderMeetups();
+      if (currentView === "crew") loadChat();
     } catch (err) {
       app.toast(err.message);
     }
@@ -1481,7 +1533,7 @@ async function openMeetupChat(id) {
     bindComments($("sheet-body"), `meetups/${id}`, comments, () => {
       m.comment_count = comments.length;
       draw();
-      drawMeetups();
+      redrawHunts();
     });
   };
   draw();
