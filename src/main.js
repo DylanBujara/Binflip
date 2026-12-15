@@ -2,7 +2,7 @@ import "./style.css";
 import { analyzeWithCloudflare } from "./cloudflare.js";
 import { analyzeWithGemini, GeminiUnavailable } from "./gemini.js";
 import { saveScan, listScans, deleteScan, getScan } from "./db.js";
-import { findBarcode, detectCode, prepareBarcodeReader } from "./barcode.js";
+import { findBarcode, detectCode, prepareBarcodeReader, warmBarcodeReader } from "./barcode.js";
 import { flipScore, EBAY_FEE, ASKING_TO_SOLD, TARGET_MULTIPLE } from "./flip.js";
 import { lookupUpc, lookupMarket, marketStatus, productHint, ebaySoldUrl, terapeakUrl } from "./market.js";
 import { icon, hydrateIcons } from "./icons.js";
@@ -186,14 +186,15 @@ for (const id of ["camera-input", "upload-input"]) {
 
 // ---------- live barcode scanner ----------
 // Point the camera at boxes: each new barcode is grabbed with a buzz and scanned in the background.
-const live = { stream: null, timer: null, seen: new Set(), last: null, streak: 0, busy: false, count: 0, torch: false };
+const live = { stream: null, timer: null, seen: new Set(), last: null, streak: 0, busy: false, count: 0, torch: false, ticks: 0, lastHit: 0, zoom: 1, zooms: [] };
 
 async function openLive() {
   if (!navigator.mediaDevices?.getUserMedia) {
     alert("This browser can't open a live camera. Use the big camera button instead.");
     return;
   }
-  Object.assign(live, { seen: new Set(), last: null, streak: 0, busy: false, count: 0, torch: false });
+  Object.assign(live, { seen: new Set(), last: null, streak: 0, busy: false, count: 0, torch: false, ticks: 0, lastHit: Date.now(), zoom: 1, zooms: [] });
+  $("live-zoom").hidden = true;
   $("live-count").textContent = "0 scanned";
   $("live-status").textContent = "Starting camera…";
   $("live-torch").hidden = true;
@@ -219,8 +220,16 @@ async function openLive() {
   await video.play().catch(() => {});
   const track = live.stream.getVideoTracks()[0];
   try {
-    if (track.getCapabilities?.().torch) $("live-torch").hidden = false;
-  } catch { /* no torch info */ }
+    const caps = track.getCapabilities?.() || {};
+    if (caps.torch) $("live-torch").hidden = false;
+    // Keep refocusing: phone cameras often lock focus far away and blur close-up barcodes.
+    if (caps.focusMode?.includes("continuous")) await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+    // Zoom lets you hold the phone further back, where the lens can focus (newer iPhones can't focus up close).
+    if (caps.zoom && caps.zoom.max >= 1.5) {
+      live.zooms = [1, 2, 3].filter((z) => z >= (caps.zoom.min || 1) && z <= caps.zoom.max);
+      $("live-zoom").hidden = live.zooms.length < 2;
+    }
+  } catch { /* no camera controls */ }
   if (!(await reader)) {
     $("live-status").textContent = "Barcode reader failed to load. Check your connection and try again.";
     return;
@@ -246,10 +255,18 @@ async function liveTick() {
   if (live.busy || !live.stream || video.readyState < 2 || !video.videoWidth) return;
   live.busy = true;
   try {
-    // Read the middle band of the frame (where the guide box is): faster and ignores other boxes.
+    // Usually read the middle band of the frame (where the guide box is): faster and ignores other boxes.
+    // Every third look checks the whole frame, in case the barcode isn't lined up with the box.
     const w = video.videoWidth;
     const h = video.videoHeight;
-    const cropH = Math.round(h * 0.5);
+    const full = ++live.ticks % 3 === 0;
+    const cropH = full ? h : Math.round(h * 0.5);
+    if (Date.now() - live.lastHit > 7000 && !live.hinted) {
+      live.hinted = true;
+      $("live-status").textContent = live.zooms.length
+        ? "Can't read it yet. Hold steady, back up a little and try 2× zoom, or turn on the light."
+        : "Can't read it yet. Hold steady, fill the box with the barcode, or turn on the light.";
+    }
     const scale = Math.min(1, 1280 / w);
     liveCanvas.width = Math.round(w * scale);
     liveCanvas.height = Math.round(cropH * scale);
@@ -257,7 +274,7 @@ async function liveTick() {
       .drawImage(video, 0, (h - cropH) / 2, w, cropH, 0, 0, liveCanvas.width, liveCanvas.height);
     const code = await detectCode(liveCanvas);
     if (!code) {
-      live.streak = 0;
+      if (!full) live.streak = 0;
       return;
     }
     // Same code on two reads in a row = confident, no misreads.
@@ -278,10 +295,12 @@ async function liveTick() {
 }
 
 async function liveHit(code, video) {
+  live.lastHit = Date.now();
+  live.hinted = false;
   navigator.vibrate?.(80);
   live.count++;
   $("live-count").textContent = `${live.count} scanned`;
-  $("live-status").textContent = `Got ${code}. Scanning in background…`;
+  $("live-status").textContent = code ? `Got ${code}. Scanning in background…` : "Snapped. Scanning in background…";
   const guide = document.querySelector(".live-guide");
   guide.classList.add("hit");
   setTimeout(() => guide.classList.remove("hit"), 600);
@@ -298,6 +317,41 @@ async function liveHit(code, video) {
   await img.decode();
   startScan([{ mediaType: "image/jpeg", base64: dataUrl.split(",")[1], dataUrl, img }], { barcode: code });
 }
+
+/** Snap button: grab this frame, try hard for a barcode, otherwise let the AI identify it from the photo. */
+async function liveSnap() {
+  const video = $("live-video");
+  if (!live.stream || !video.videoWidth || live.busy) return;
+  live.busy = true;
+  $("live-status").textContent = "Looking for a barcode…";
+  try {
+    const c = document.createElement("canvas");
+    c.width = video.videoWidth;
+    c.height = video.videoHeight;
+    c.getContext("2d").drawImage(video, 0, 0);
+    const code = await findBarcode([c], { timeoutMs: 3000 });
+    if (code && live.seen.has(code)) {
+      $("live-status").textContent = `Already got ${code}. Next item!`;
+      return;
+    }
+    if (code) live.seen.add(code);
+    await liveHit(code || null, video);
+    if (!code) $("live-status").textContent = "No barcode found: the AI will identify it from the photo.";
+  } finally {
+    live.busy = false;
+  }
+}
+$("live-snap").addEventListener("click", liveSnap);
+$("live-zoom").addEventListener("click", async () => {
+  const track = live.stream?.getVideoTracks()[0];
+  if (!track || !live.zooms.length) return;
+  const next = live.zooms[(live.zooms.indexOf(live.zoom) + 1) % live.zooms.length];
+  try {
+    await track.applyConstraints({ advanced: [{ zoom: next }] });
+    live.zoom = next;
+    $("live-zoom").textContent = `${next}×`;
+  } catch { /* zoom not allowed */ }
+});
 
 $("live-btn").addEventListener("click", openLive);
 $("live-done").addEventListener("click", closeLive);
@@ -1044,6 +1098,8 @@ async function renderMarketStatus() {
 // ---------- accounts + crew ----------
 hydrateIcons();
 setTitle();
+// Fetch the barcode reader in the background so the first barcode scan is instant.
+setTimeout(() => (window.requestIdleCallback || setTimeout)(() => warmBarcodeReader()), 2500);
 initSocial({
   cur,
   toast,

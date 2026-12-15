@@ -156,11 +156,16 @@
       <div class="live-guide"><div class="live-line"></div></div>
       <div class="live-top">
         <button type="button" id="live-torch" class="live-pill" hidden><i data-icon="light"></i>Light</button>
+        <button type="button" id="live-zoom" class="live-pill" hidden>1×</button>
         <span id="live-count" class="live-pill">0 scanned</span>
       </div>
       <div class="live-bottom">
         <p id="live-status" class="live-status">Starting camera…</p>
-        <button type="button" id="live-done" class="live-done">Done</button>
+        <div class="live-actions">
+          <button type="button" id="live-snap" class="live-snap" aria-label="Snap this item"><i data-icon="camera"></i></button>
+          <button type="button" id="live-done" class="live-done">Done</button>
+        </div>
+        <p class="live-tip">No barcode? Tap the camera to snap the item and let the AI identify it.</p>
       </div>
     </div>
 
