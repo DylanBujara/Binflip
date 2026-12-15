@@ -19,9 +19,12 @@ Worker for the AI. You pick the AI engine in **Settings**:
 
 | Engine | Cost | Prices come from |
 |---|---|---|
-| **Cloudflare AI** (default) | Free (Workers AI free tier, ~10,000 neurons/day) | The AI model's own knowledge (Llama 4 Scout vision). Estimates — no live search. |
+| **Gemini** (default) | Free (Google AI Studio free tier) | Gemini looks at the photo, then runs live Google searches for eBay sold prices, Facebook Marketplace / Craigslist / OfferUp / Kijiji listings near the area you set in Settings, and retail price. Sources are listed under each result. |
+| **Cloudflare AI** | Free (Workers AI free tier, ~10,000 neurons/day) | The AI model's own knowledge (Llama 4 Scout vision). Estimates, no live search. Used automatically when Gemini isn't set up or is out of free quota. |
 | **Claude** (optional) | A few cents per scan, your Anthropic API key | Live web search of eBay sold listings, FB Marketplace and retailers. |
 
+- Gemini engine: the photo goes to this site's `/api/gemini` (`worker/gemini.js`), which calls the
+  Gemini API with Google Search grounding. Needs the Worker secret `GEMINI_API_KEY` (see below).
 - Cloudflare engine: the photo goes to this site's `/api/analyze` (`worker/analyze.js`), which calls Workers AI.
 - Claude engine: the API key is kept only in the browser's local storage on your device and sent only to api.anthropic.com.
 - History (photos + results) is stored in the browser's IndexedDB on your device.
@@ -62,20 +65,28 @@ your phone and use *Share → Add to Home Screen*.
    and declares the Workers AI binding (`AI`) — nothing to add in the dashboard.
 4. Accounts and crews live in the D1 database `binflip-db` (binding `DB`, already in `wrangler.toml`).
    Tables are created automatically on first use (`worker/schema.js`).
-5. Optional: to make sign-up invite-only, add a variable `APP_PASSCODE`
+5. Gemini (the default engine): get a free API key at aistudio.google.com (*Get API key*), then add it
+   as a **secret** named `GEMINI_API_KEY` (Worker → Settings → Variables and Secrets → Add → Secret).
+   Optional variable `GEMINI_MODEL` (default `gemini-2.5-flash`). Until the key is added, scans fall
+   back to Cloudflare AI and say so on the result.
+6. Optional: to make sign-up invite-only, add a variable `APP_PASSCODE`
    (Worker → Settings → Variables and Secrets). New accounts must enter it as the invite code.
 
 ## Accounts, crews and hunts
 
 - Sign in with an email or phone number and a password (hashed with PBKDF2; sessions last 90 days).
   The AI and barcode lookups only work for signed-in users.
-- **Crew** tab: make a crew, share its invite code or link (`?join=CODE`), and post pulls
-  ("📣 Brag to the crew" on any scan) or photos (food finds, hauls). React, trash-talk in comments,
-  climb the weekly / monthly / yearly leaderboard and win weekly awards. Profit counts when you mark a
-  bragged item Sold in Inventory.
+- **Crew** tab: a Discord-style text channel for your crew. Tap `# crew-name` to switch, create or
+  join crews; the people icon shows the member list; invite with a code or link (`?join=CODE`).
+  Chat, share pulls ("Share with the crew" on any scan, or **+** → Share a find) as rich embeds, upload
+  photos (food finds, hauls). Tap a message to react, reply in a thread, or edit/delete your own.
+  This week's top 3 is pinned under the channel header; tap it for the full weekly / monthly / yearly
+  leaderboard, charts and awards. Profit counts when you mark a shared item Sold in Inventory.
 - **Hunts** tab: plan a bin store opening, garage sale run or thrift trip, RSVP, chat, add to calendar.
-- XP: brag a pull +10, post a find +5, sell a bragged item +25 and +1 per $1 profit,
-  each reaction received +2, each comment +1, each hunt attended +15.
+- XP: share a pull +10, post a photo +5, sell a shared item +25 and +1 per $1 profit,
+  each reaction received +2, each chat message or reply +1, each hunt attended +15.
+- **Settings** is split into sections like Discord's: My Account, Character & Armory, AI & Pricing
+  (engine + your area), Region & Currency, Market Data, Data & Storage. Changes save as you make them.
 - Characters: pick a race (Human, Dwarf or Skeleton) and skin tone / eye fire, then gear up with what
   your level unlocks: weapon, armor, helm, shield and cape/aura are drawn on the body (`src/hero.js`,
   unlock levels in `shared/gear.js`). Characters idle-animate (breathing, blinking, weapon sway, cape
@@ -89,6 +100,6 @@ Netlify/Vercel can host the UI, but only the Claude engine works there.
 
 ## Notes
 
-- Prices are AI estimates — the free engine has no live data, so spot-check eBay sold listings before big buys.
+- Prices are AI estimates. Gemini searches live, Cloudflare AI does not, so spot-check eBay sold listings before big buys.
 - eBay profit uses ~13.6% fees and excludes shipping; FB profit assumes local pickup, no fees.
 - Best results: shoot the label / model number / box. Use **Add another angle** for up to 4 photos.

@@ -1,10 +1,12 @@
 import "./style.css";
 import { analyzeWithCloudflare } from "./cloudflare.js";
+import { analyzeWithGemini, GeminiUnavailable } from "./gemini.js";
 import { saveScan, listScans, deleteScan, getScan } from "./db.js";
 import { findBarcode, detectCode, prepareBarcodeReader } from "./barcode.js";
 import { flipScore, EBAY_FEE, ASKING_TO_SOLD, TARGET_MULTIPLE } from "./flip.js";
 import { lookupUpc, lookupMarket, marketStatus, productHint, ebaySoldUrl, terapeakUrl } from "./market.js";
-import { initSocial, renderView as renderSocialView, authToken, shareScan, syncSold, confetti, openComposer } from "./social.js";
+import { icon, hydrateIcons } from "./icons.js";
+import { initSocial, openArmory, renderView as renderSocialView, authToken, shareScan, syncSold, confetti, openComposer } from "./social.js";
 import { CURRENCIES, isCurrency, loadRates, ratesInfo, convert, formatMoney, currencySymbol } from "./currency.js";
 
 const $ = (id) => document.getElementById(id);
@@ -15,7 +17,14 @@ const settings = {
   set key(v) { localStorage.setItem("binflip.key", v); },
   get location() { return localStorage.getItem("binflip.location") || ""; },
   set location(v) { localStorage.setItem("binflip.location", v); },
-  get engine() { return localStorage.getItem("binflip.engine") || "cloudflare"; },
+  get engine() {
+    // Gemini became the default: move phones still on the old Cloudflare default over, once.
+    if (!localStorage.getItem("binflip.engine.v2")) {
+      localStorage.setItem("binflip.engine.v2", "1");
+      if (localStorage.getItem("binflip.engine") === "cloudflare") localStorage.removeItem("binflip.engine");
+    }
+    return localStorage.getItem("binflip.engine") || "gemini";
+  },
   set engine(v) { localStorage.setItem("binflip.engine", v); },
   get passcode() { return localStorage.getItem("binflip.passcode") || ""; },
   set passcode(v) { localStorage.setItem("binflip.passcode", v); },
@@ -87,17 +96,32 @@ document.querySelectorAll(".tab").forEach((btn) =>
     else showView(btn.dataset.view);
   }),
 );
-$("settings-btn").addEventListener("click", () => showView(currentView === "settings" ? "scan" : "settings"));
+$("settings-btn").addEventListener("click", () => {
+  if (currentView === "settings" && settingsPage) return openSettingsPage(null);
+  showView(currentView === "settings" ? "scan" : "settings");
+});
+
+const TITLES = { scan: "Scan n' Sell", history: "History", inventory: "Inventory", crew: "Crew", meetups: "Hunts", settings: "Settings" };
+const PAGE_TITLES = { account: "My Account", ai: "AI & Pricing", region: "Region & Currency", market: "Market Data", data: "Data & Storage" };
+function setTitle() {
+  const inPage = currentView === "settings" && settingsPage;
+  $("view-title").innerHTML = inPage
+    ? `<button class="back-btn" id="set-back" type="button" aria-label="Back">${icon("chevronLeft")}</button>${PAGE_TITLES[settingsPage]}`
+    : TITLES[currentView];
+  $("set-back")?.addEventListener("click", () => openSettingsPage(null));
+  document.body.dataset.view = currentView;
+}
 
 function showView(name) {
   if (name !== "inventory" && pickingFor) { pickingFor = null; $("pick-banner").hidden = true; }
   currentView = name;
-  if (name === "settings") renderMarketStatus();
+  if (name === "settings") openSettingsPage(null);
   document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
   if (name === "history") renderHistory();
   if (name === "inventory") renderInventory();
   renderSocialView(name);
+  setTitle();
   window.scrollTo(0, 0);
 }
 function refreshLists() {
@@ -259,7 +283,7 @@ async function liveHit(code, video) {
   navigator.vibrate?.(80);
   live.count++;
   $("live-count").textContent = `${live.count} scanned`;
-  $("live-status").textContent = `✓ Got ${code}. Scanning in background…`;
+  $("live-status").textContent = `Got ${code}. Scanning in background…`;
   const guide = document.querySelector(".live-guide");
   guide.classList.add("hit");
   setTimeout(() => guide.classList.remove("hit"), 600);
@@ -314,12 +338,24 @@ function startScan(photos, { barcode } = {}) {
   runJob(job);
 }
 
+// Cloudflare Workers AI prices in USD; give it the bin price in USD so its rating compares like with like.
+async function cloudflareScan(job, common, hint) {
+  await loadRates();
+  const paidUsd = convert(job.paid, job.currency, "USD");
+  return analyzeWithCloudflare({
+    ...common,
+    paidPrice: paidUsd == null ? null : round2(paidUsd),
+    notes: [paidUsd == null && job.paid != null ? `Bin price: ${job.paid} ${job.currency}` : "", hint].filter(Boolean).join("\n"),
+    passcode: authToken(),
+  });
+}
+
 async function runJob(job) {
   renderPending(job, "Identifying item…");
   const engine = settings.engine;
   try {
     if (engine === "claude" && !settings.key) {
-      throw new Error("Add your Anthropic API key in Settings, or switch to the free Cloudflare engine.");
+      throw new Error("Add your Anthropic API key in Settings, or switch to the free Gemini engine.");
     }
     // 1) Barcode in any photo? Look it up for the exact product and real store prices (free, no account).
     if (job.barcode === undefined) {
@@ -341,16 +377,18 @@ async function runJob(job) {
       const { analyzeItem } = await import("./analyze.js"); // loaded only when needed
       result = await analyzeItem({ ...common, apiKey: settings.key, paidPrice: job.paid, currency: job.currency, notes: hint });
       result.engine = "claude";
+    } else if (engine === "gemini") {
+      try {
+        result = await analyzeWithGemini({ ...common, paidPrice: job.paid, currency: job.currency, notes: hint, passcode: authToken() });
+      } catch (err) {
+        if (!(err instanceof GeminiUnavailable)) throw err;
+        // Gemini not set up or out of free quota: fall back to the other free engine for this scan.
+        renderPending(job, "Gemini unavailable, using Cloudflare AI…");
+        result = await cloudflareScan(job, common, hint);
+        result.engine_note = `${err.message} Priced with Cloudflare AI instead (no live search).`;
+      }
     } else {
-      // The free model prices in USD; give it the bin price in USD so its rating compares like with like.
-      await loadRates();
-      const paidUsd = convert(job.paid, job.currency, "USD");
-      result = await analyzeWithCloudflare({
-        ...common,
-        paidPrice: paidUsd == null ? null : round2(paidUsd),
-        notes: [paidUsd == null && job.paid != null ? `Bin price: ${job.paid} ${job.currency}` : "", hint].filter(Boolean).join("\n"),
-        passcode: authToken(),
-      });
+      result = await cloudflareScan(job, common, hint);
     }
 
     // 3) Live eBay listings (only once eBay keys are added to the Worker; skipped otherwise).
@@ -364,7 +402,7 @@ async function runJob(job) {
     result.barcode = job.barcode || null;
     result.upc = job.upc || null;
     result.market = market;
-    if (!isCurrency(result.currency) && !/^[A-Z]{3}$/.test(result.currency || "")) result.currency = engine === "claude" ? job.currency : "USD";
+    if (!isCurrency(result.currency) && !/^[A-Z]{3}$/.test(result.currency || "")) result.currency = result.engine === "cloudflare" ? "USD" : job.currency;
     const scan = {
       id: job.id,
       createdAt: Date.now(),
@@ -448,7 +486,7 @@ function itemRow(s, { mode = "scan" } = {}) {
     line2 = `MSRP ${R(r, "msrp")} · eBay ${R(r, "ebay_avg_sold")} · FB ${R(r, "fb_avg_price")}`;
     line3 = `<span class="verdict ${cls}">${esc(flip.verdict)}</span>${flip.multiple != null ? ` · ${fmtMultiple(flip.multiple)}` : ""}${s.paid != null ? ` · paid ${S(s, "paid")}` : ""}${
       mode === "history" ? ` · ${new Date(s.createdAt).toLocaleDateString()}` : ""
-    }${r.barcode ? ` · 🏷️` : ""}${inInventory(s) ? ` · 📦` : ""}`;
+    }${r.barcode ? ` · ${icon("barcode", "ic-inline")}` : ""}${inInventory(s) ? ` · ${icon("box", "ic-inline")}` : ""}`;
   }
   return `<button class="feed-row" data-id="${s.id}" type="button">
       <img src="${s.thumb}" alt="" loading="lazy">
@@ -482,7 +520,7 @@ function fxNote(r) {
   const from = r.currency || "USD";
   if (from === cur()) return "";
   const info = ratesInfo();
-  if (toCur(1, from) == null) return `<p class="estimate-note">ⓘ Couldn't load exchange rates, so prices are shown in ${esc(from)}. They'll convert to ${esc(cur())} once you're online.</p>`;
+  if (toCur(1, from) == null) return `<p class="estimate-note">Couldn't load exchange rates, so prices are shown in ${esc(from)}. They'll convert to ${esc(cur())} once you're online.</p>`;
   return `<p class="muted small">Prices converted from ${esc(from)} to ${esc(cur())}${info?.date ? ` at the ${esc(info.date)} exchange rate` : ""}.</p>`;
 }
 // Real market data next to the AI's estimate: barcode store prices and live eBay listings.
@@ -493,7 +531,7 @@ function marketSection(r) {
     const u = r.upc;
     const rt = u?.retail;
     parts.push(`<div class="mkt-block">
-      <div class="mkt-title">🏷️ Barcode ${esc(r.barcode)}</div>
+      <div class="mkt-title">${icon("barcode")} Barcode ${esc(r.barcode)}</div>
       ${u?.title ? `<div class="small">${esc(u.title)}</div>` : `<div class="muted small">Not found in the free product database.</div>`}
       ${rt?.count ? `<div class="mkt-row"><span>Store prices now (new)</span><b>${moneyFrom(rt.low, "USD")} – ${moneyFrom(rt.high, "USD")}</b></div>
         <div class="mkt-row"><span>Median of ${rt.count} store offer${rt.count === 1 ? "" : "s"}</span><b>${moneyFrom(rt.median, "USD")}</b></div>` : ""}
@@ -512,9 +550,9 @@ function marketSection(r) {
       })
       .join("");
     parts.push(`<div class="mkt-block">
-      <div class="mkt-title">📈 eBay listed now <span class="muted small">(live, ${esc(m.marketplace)}${m.matched_by === "barcode" ? ", exact barcode match" : ""})</span></div>
+      <div class="mkt-title">${icon("chart")} eBay listed now <span class="muted small">(live, ${esc(m.marketplace)}${m.matched_by === "barcode" ? ", exact barcode match" : ""})</span></div>
       ${rows}
-      <div class="muted small">Asking prices (median) — items usually sell for somewhat less. <a href="${esc(m.url)}" target="_blank" rel="noopener">See listings ↗</a></div>
+      <div class="muted small">Asking prices (median) — items usually sell for somewhat less. <a href="${esc(m.url)}" target="_blank" rel="noopener">See listings ${icon("external", "ic-inline")}</a></div>
       ${marketCheck(r)}
     </div>`);
   }
@@ -535,9 +573,9 @@ function marketCheck(r) {
   const ai = rv(r, "ebay_avg_sold");
   const live = liveMedian(r);
   if (ai == null || live == null || live <= 0) return "";
-  if (ai > live * 1.3) return `<p class="estimate-note">⚠️ The AI's eBay estimate (${money(ai)}) is well above what similar items are listed for right now (${money(live)}). The flip rating uses the live number.</p>`;
-  if (ai < live * 0.6) return `<p class="estimate-note">ⓘ Live listings (${money(live)}) are well above the AI's estimate (${money(ai)}). Check sold prices — this could be a better flip than rated.</p>`;
-  return `<p class="muted small">✓ Live listings agree with the AI's estimate.</p>`;
+  if (ai > live * 1.3) return `<p class="estimate-note warn">The AI's eBay estimate (${money(ai)}) is well above what similar items are listed for right now (${money(live)}). The flip rating uses the live number.</p>`;
+  if (ai < live * 0.6) return `<p class="estimate-note">Live listings (${money(live)}) are well above the AI's estimate (${money(ai)}). Check sold prices — this could be a better flip than rated.</p>`;
+  return `<p class="muted small">Live listings agree with the AI's estimate.</p>`;
 }
 
 function ratingExplainer(f) {
@@ -560,6 +598,13 @@ function ratingExplainer(f) {
 }
 
 const range = (r, lo, hi) => (r[lo] == null && r[hi] == null ? "" : `<div class="range">${R(r, lo)} – ${R(r, hi)}</div>`);
+
+function engineNote(r) {
+  if (r.engine_note) return `<p class="estimate-note">${esc(r.engine_note)}</p>`;
+  if (r.engine !== "gemini") return "";
+  const n = r.searches?.length || 0;
+  return `<p class="muted small engine-line">${icon("globe", "ic-inline")} Priced by Gemini with a live Google search${settings.location ? ` near ${esc(settings.location)}` : ""}${n ? ` (${n} search${n === 1 ? "" : "es"})` : ""}.</p>`;
+}
 
 function renderResult(scan, ctx = "history") {
   const r = scan.result;
@@ -601,18 +646,19 @@ function renderResult(scan, ctx = "history") {
     ${profitRows(scan)}
     ${ratingExplainer(flip)}
     ${fxNote(r)}
+    ${engineNote(r)}
     ${marketSection(r)}
 
     ${r.reasons?.length ? `<h4>Why</h4><ul>${r.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
     ${r.tips?.length ? `<h4>Tips</h4><ul>${r.tips.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
-    ${r.better_photo_hint ? `<p class="hint">📸 ${esc(r.better_photo_hint)}</p>` : ""}
-    ${r.engine === "cloudflare" && !r.market ? `<p class="estimate-note">ⓘ eBay/FB prices are AI estimates (Cloudflare free AI, no live search). Tap “eBay sold listings” to confirm before buying.</p>` : ""}
+    ${r.better_photo_hint ? `<p class="hint">${esc(r.better_photo_hint)}</p>` : ""}
+    ${r.engine === "cloudflare" && !r.market ? `<p class="estimate-note">eBay/FB prices are AI estimates (Cloudflare free AI, no live search). Tap “eBay sold listings” to confirm before buying.</p>` : ""}
 
     <div class="links">
-      <a href="${ebaySoldUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">eBay sold listings ↗</a>
-      ${r.barcode ? `<a href="${ebaySoldUrl(r.barcode, cur())}" target="_blank" rel="noopener">eBay sold by barcode ↗</a>` : ""}
-      <a href="${terapeakUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">Terapeak sold data ↗</a>
-      <a href="https://www.facebook.com/marketplace/search/?query=${q}" target="_blank" rel="noopener">FB Marketplace ↗</a>
+      <a href="${ebaySoldUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">eBay sold listings ${icon("external", "ic-inline")}</a>
+      ${r.barcode ? `<a href="${ebaySoldUrl(r.barcode, cur())}" target="_blank" rel="noopener">eBay sold by barcode ${icon("external", "ic-inline")}</a>` : ""}
+      <a href="${terapeakUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">Terapeak sold data ${icon("external", "ic-inline")}</a>
+      <a href="https://www.facebook.com/marketplace/search/?query=${q}" target="_blank" rel="noopener">FB Marketplace ${icon("external", "ic-inline")}</a>
     </div>
     ${r.sources?.length ? `<details class="sources"><summary>Sources (${r.sources.length})</summary><ul>${r.sources
       .map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></li>`).join("")}</ul></details>` : ""}
@@ -629,12 +675,12 @@ function renderResult(scan, ctx = "history") {
     <label class="field"><span>Notes</span>
       <input data-act="notes" type="text" value="${esc(scan.notes || "")}" placeholder="condition, model #, where it's stored…" /></label>
 
-    <button class="brag-btn full" data-act="brag" type="button">${scan.posts && Object.keys(scan.posts).length ? "📣 Posted to your crew · brag again" : "📣 Brag to the crew"}</button>
+    <button class="brag-btn full" data-act="brag" type="button">${scan.posts && Object.keys(scan.posts).length ? `${icon("send")} Posted to your crew · share again` : `${icon("send")} Share with the crew`}</button>
     ${ctx === "inventory"
       ? ""
       : inv
-        ? `<p class="muted small center-text in-inv">📦 In your inventory. Manage it from the Inventory tab.</p>`
-        : `<button class="primary full" data-act="inv-add" type="button">📦 Add to inventory</button>`}
+        ? `<p class="muted small center-text in-inv">In your inventory. Manage it from the Inventory tab.</p>`
+        : `<button class="primary full" data-act="inv-add" type="button">${icon("box")} Add to inventory</button>`}
     <div class="modal-foot">
       <span class="muted small">${new Date(scan.createdAt).toLocaleString()}</span>
       ${ctx === "inventory"
@@ -686,7 +732,7 @@ async function openScan(id, ctx = "history") {
       scan.status = "sold";
       body.querySelector('[data-act="status"]').value = "sold";
       const a = amounts();
-      if (a.paid == null || a.sold > a.paid) confetti(["💰", "🤑", "💸"]);
+      if (a.paid == null || a.sold > a.paid) confetti();
     }
     save();
     syncSold(scan, amounts());
@@ -821,10 +867,10 @@ async function renderInventory() {
   $("pick-banner").hidden = !pickingFor;
   if (pickingFor) {
     $("pick-banner").innerHTML = `
-      <b>📣 Pick a find to post to ${esc(pickingFor.name)}</b>
+      <b>Pick a find to share with  ${esc(pickingFor.name)}</b>
       <span class="muted small">${items.length ? "Tap an item below." : "Nothing in your inventory yet: add items you bought from history, or post a photo."}</span>
       <div class="pick-actions">
-        <label class="secondary small">📸 Just a photo (food find, haul…)<input id="pick-photo" type="file" accept="image/*" hidden /></label>
+        <label class="secondary small">${icon("image")} Just a photo<input id="pick-photo" type="file" accept="image/*" hidden /></label>
         <button class="ghost small" data-act="pick-cancel" type="button">Cancel</button>
       </div>`;
     $("pick-photo").addEventListener("change", (e) => {
@@ -917,15 +963,41 @@ function syncEngineFields() {
 }
 document.querySelectorAll('input[name="engine"]').forEach((r) => r.addEventListener("change", syncEngineFields));
 syncEngineFields();
-$("save-settings").addEventListener("click", () => {
-  settings.engine = document.querySelector('input[name="engine"]:checked').value;
-  settings.key = $("key-input").value.trim();
-  settings.location = $("location-input").value.trim();
-  const newCur = $("currency-select").value;
-  if (newCur !== cur()) changeCurrency(newCur);
-  $("settings-saved").hidden = false;
-  setTimeout(() => ($("settings-saved").hidden = true), 1500);
+// Discord-style: every change saves on its own.
+const ENGINE_NAMES = { gemini: "Gemini", cloudflare: "Cloudflare AI", claude: "Claude" };
+function settingsSummary() {
+  $("set-ai-value").textContent = ENGINE_NAMES[settings.engine] || "";
+  $("set-region-value").textContent = cur();
+}
+document.querySelectorAll('input[name="engine"]').forEach((r) =>
+  r.addEventListener("change", () => {
+    settings.engine = r.value;
+    syncEngineFields();
+    settingsSummary();
+    toast(`${ENGINE_NAMES[r.value]} selected`);
+  }),
+);
+$("key-input").addEventListener("change", () => { settings.key = $("key-input").value.trim(); toast("Key saved"); });
+$("location-input").addEventListener("change", () => { settings.location = $("location-input").value.trim(); toast("Area saved"); });
+$("currency-select").addEventListener("change", async () => {
+  await changeCurrency($("currency-select").value);
+  settingsSummary();
+  toast(`Prices now in ${cur()}`);
 });
+settingsSummary();
+
+// Settings sections: the list, or one page at a time with a back button in the header.
+let settingsPage = null;
+function openSettingsPage(page) {
+  if (page === "character") return openArmory();
+  settingsPage = page;
+  $("set-home").hidden = Boolean(page);
+  document.querySelectorAll(".set-page").forEach((el) => (el.hidden = el.dataset.page !== page));
+  setTitle();
+  if (page === "market") renderMarketStatus();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll(".set-row[data-page]").forEach((b) => b.addEventListener("click", () => openSettingsPage(b.dataset.page)));
 $("clear-history").addEventListener("click", async () => {
   if (!confirm("Delete ALL scan history? Items in your inventory are kept. This can't be undone.")) return;
   for (const s of await listScans()) await removeFromHistory(s);
@@ -955,23 +1027,25 @@ loadRates().then(rerenderAll);
 
 async function renderMarketStatus() {
   const el = $("market-status");
-  el.innerHTML = `<div class="ms-row"><span>✅</span><div><b>Barcode lookup — on (free)</b><div class="muted small">Any UPC/EAN barcode in your photos is read automatically and looked up for the exact product and current store prices.</div></div></div>
-    <div class="ms-row" id="ebay-status"><span class="spinner"></span><div class="muted small">Checking live eBay prices…</div></div>`;
+  el.innerHTML = `<div class="ms-row"><span class="dot on"></span><div><b>Barcode lookup: on (free)</b><div class="muted small">Any UPC/EAN barcode in your photos is read automatically and looked up for the exact product and current store prices.</div></div></div>
+    <div class="ms-row" id="ebay-status"><span class="spinner"></span><div class="muted small">Checking live eBay prices</div></div>`;
   const enabled = await marketStatus();
   const box = $("ebay-status");
   if (!box) return;
   if (enabled) {
-    box.innerHTML = `<span>✅</span><div><b>Live eBay prices — connected</b><div class="muted small">Every scan also shows what the item is listed for on eBay right now, by condition.</div></div>`;
+    box.innerHTML = `<span class="dot on"></span><div><b>Live eBay prices: connected</b><div class="muted small">Every scan also shows what the item is listed for on eBay right now, by condition.</div></div>`;
   } else if (enabled === false) {
-    box.innerHTML = `<span>⚪</span><div><b>Live eBay prices — not connected</b><div class="muted small">Optional and free: create an eBay developer account at developer.ebay.com, then add your production
+    box.innerHTML = `<span class="dot"></span><div><b>Live eBay prices: not connected</b><div class="muted small">Optional and free: create an eBay developer account at developer.ebay.com, then add your production
       <b>App ID</b> and <b>Cert ID</b> as secrets named <code>EBAY_CLIENT_ID</code> and <code>EBAY_CLIENT_SECRET</code> in Cloudflare
-      (your Worker → Settings → Variables and Secrets). It switches on automatically.</div></div>`;
+      (your Worker, then Settings, then Variables and Secrets). It switches on automatically.</div></div>`;
   } else {
-    box.innerHTML = `<span>⚪</span><div class="muted small">Live eBay status is only available on the deployed site.</div>`;
+    box.innerHTML = `<span class="dot"></span><div class="muted small">Live eBay status is only available on the deployed site.</div>`;
   }
 }
 
 // ---------- accounts + crew ----------
+hydrateIcons();
+setTitle();
 initSocial({
   cur,
   toast,

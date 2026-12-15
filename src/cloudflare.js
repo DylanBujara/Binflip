@@ -1,7 +1,7 @@
 // Free engine: sends the photo to this site's own /api/analyze (Cloudflare Workers AI).
 
 /** Combine several photos into one image (the model takes a single image). */
-async function combine(images, maxSide = 1280) {
+export async function combine(images, maxSide = 1280) {
   if (images.length === 1) return shrink(images[0].dataUrl, maxSide);
   const imgs = await Promise.all(images.map(async (p) => {
     const img = new Image();

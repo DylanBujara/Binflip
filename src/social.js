@@ -3,21 +3,21 @@
 import { convert, formatMoney } from "./currency.js";
 import { levelInfo, SLOTS, GEAR, RACES, TONES, resolveGear, unlockedBetween } from "../shared/gear.js";
 import { hero, gearIcon, installHeroDefs } from "./hero.js";
+import { icon, REACTION_ICONS } from "./icons.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const DAY = 86400000;
-export const REACTIONS = ["🔥", "🤑", "😂", "💀", "🗑️", "👑"];
-const AVATARS = ["🦝", "🐀", "🦅", "🐺", "🦈", "🐉", "🤠", "👺", "🧙", "🥷", "🦖", "🐸", "🦊", "🐻", "🤖", "👑"];
-const TRASH_TALK = ["Overpaid 💀", "Bin goblin behavior 👺", "Teach me sensei 🙏", "Return it 😂", "That's a W 🏆", "Paying retail? 🤡", "I saw it first 👀", "Absolute steal 🤑"];
-const ROASTS = ["is holding the bag 🎒", "needs a bigger bin 🗑️", "is still paying retail 💀", "got outflipped 😭", "is scanning the floor 🧹"];
-const POST_TAGS = ["🍔 Food find", "🛒 Today's haul", "😂 Weirdest find", "💸 Absolute steal", "📍 Line at the door"];
+export const REACTIONS = ["🔥", "🤑", "😂", "💀", "🗑️", "👑"]; // storage keys only; shown as icons (icons.js)
+const TRASH_TALK = ["Overpaid", "Bin goblin behavior", "Teach me sensei", "Return it", "That's a W", "Paying retail?", "I saw it first", "Absolute steal"];
+const ROASTS = ["is holding the bag", "needs a bigger bin", "is still paying retail", "got outflipped", "is scanning the floor"];
+const POST_TAGS = ["Food find", "Today's haul", "Weirdest find", "Absolute steal", "Line at the door"];
 const MEETUP_KINDS = [
-  ["binstore", "🏪", "Bin store opening"],
-  ["garage", "🏚️", "Garage sale run"],
-  ["thrift", "🛍️", "Thrift run"],
-  ["pallet", "📦", "Pallet / liquidation"],
-  ["other", "🎯", "Hunt"],
+  ["binstore", "store", "Bin store opening"],
+  ["garage", "home", "Garage sale run"],
+  ["thrift", "bag", "Thrift run"],
+  ["pallet", "box", "Pallet / liquidation"],
+  ["other", "target", "Hunt"],
 ];
 
 // Set by main.js
@@ -102,16 +102,18 @@ function xpPop(n) {
   setTimeout(() => el.remove(), 1400);
 }
 
-export function confetti(emojis = ["🎉", "💸", "🔥", "⭐", "🤑"]) {
+const PAPER = ["#5865f2", "#23a55a", "#f0b232", "#eb459e", "#ffffff", "#00a8fc"];
+export function confetti() {
   const box = document.createElement("div");
   box.className = "confetti";
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 70; i++) {
     const s = document.createElement("span");
-    s.textContent = emojis[i % emojis.length];
+    s.style.background = PAPER[i % PAPER.length];
     s.style.left = `${Math.random() * 100}%`;
     s.style.animationDelay = `${Math.random() * 0.6}s`;
     s.style.animationDuration = `${1.6 + Math.random() * 1.4}s`;
-    s.style.fontSize = `${16 + Math.random() * 18}px`;
+    s.style.width = `${6 + Math.random() * 6}px`;
+    s.style.height = `${8 + Math.random() * 8}px`;
     box.append(s);
   }
   document.body.append(box);
@@ -119,12 +121,12 @@ export function confetti(emojis = ["🎉", "💸", "🔥", "⭐", "🤑"]) {
 }
 
 function levelUp(L, unlocked = []) {
-  confetti(["⭐", "🏆", "🎉", "👑"]);
+  confetti();
   const el = document.createElement("div");
   el.className = "level-up";
-  el.innerHTML = `<div class="lu-small">LEVEL UP!</div><div class="lu-big">Lv ${L.lvl}</div><div class="lu-title">${esc(L.title)}</div>${unlocked.length ? `<div class="lu-loot">🔓 ${unlocked.map(esc).join(" · ")}</div>` : ""}`;
+  el.innerHTML = `<div class="lu-small">LEVEL UP!</div><div class="lu-big">Lv ${L.lvl}</div><div class="lu-title">${esc(L.title)}</div>${unlocked.length ? `<div class="lu-loot">Unlocked: ${unlocked.map(esc).join(" · ")}</div>` : ""}`;
   document.body.append(el);
-  if (unlocked.length) setTimeout(() => app.toast("New gear unlocked! Equip it in your Armory ⚔️"), 2700);
+  if (unlocked.length) setTimeout(() => app.toast("New gear unlocked. Equip it in your Armory."), 2700);
   navigator.vibrate?.([60, 40, 120]);
   setTimeout(() => el.remove(), 2600);
 }
@@ -165,7 +167,7 @@ async function openCharacter(userId) {
       const item = GEAR[slot].find((x) => x[0] === g[slot]);
       return `<div class="char-slot">${gearIcon(slot, g[slot])}<div><span class="muted small">${label}</span><b>${esc(item[1])}</b></div></div>`;
     }).join("")}</div>
-    ${mine ? `<button class="primary full" data-act="armory" type="button">⚔️ Open the Armory</button>` : ""}
+    ${mine ? `<button class="primary full" data-act="armory" type="button">${icon("sword")} Open the Armory</button>` : ""}
   </div>`);
   $("sheet-body").querySelector('[data-act="armory"]')?.addEventListener("click", openArmory);
 }
@@ -180,7 +182,7 @@ export function openArmory() {
     const top = scroller.scrollTop;
     requestAnimationFrame(() => (scroller.scrollTop = top));
     $("sheet-body").innerHTML = `<div class="armory">
-      <h3>⚔️ Armory</h3>
+      <h3>Armory</h3>
       <div class="armory-preview">${hero({ ...me, gear: pick }, "xxl", { badge: false })}<div><b>${esc(me.name)}</b><div class="char-title">Lv ${L.lvl} · ${esc(L.title)}</div>
         <p class="muted small">Level up to unlock heavier weapons and legendary gear. Your crew sees your character everywhere in the Crew tab.</p></div></div>
       <h4>Race</h4>
@@ -190,9 +192,9 @@ export function openArmory() {
       ${SLOTS.map(([slot, label]) => `<h4>${label}</h4><div class="gear-grid">${GEAR[slot].map(([id, name, need]) => {
         const locked = need > L.lvl;
         return `<button class="gear-btn ${pick[slot] === id ? "active" : ""} ${locked ? "locked" : ""}" data-slot="${slot}" data-id="${id}" type="button" ${locked ? "disabled" : ""}>
-          ${gearIcon(slot, id)}<span>${esc(name)}</span>${locked ? `<em>🔒 Lv ${need}</em>` : ""}</button>`;
+          ${gearIcon(slot, id)}<span>${esc(name)}</span>${locked ? `<em>Lv ${need}</em>` : ""}</button>`;
       }).join("")}</div>`).join("")}
-      <button class="primary full" data-act="save-gear" type="button">Equip ⚔️</button>
+      <button class="primary full" data-act="save-gear" type="button">Equip</button>
     </div>`;
     $("sheet-body").querySelectorAll("[data-race]").forEach((b) =>
       b.addEventListener("click", () => {
@@ -221,7 +223,7 @@ export function openArmory() {
         state.me.user.gear = { ...pick };
         state.roster = null;
         closeSheet();
-        app.toast("Geared up ⚔️");
+        app.toast("Gear equipped");
         renderMeChip();
         renderProfile();
         renderView(currentView);
@@ -243,7 +245,7 @@ async function setupAuth() {
     authMode = m;
     document.querySelectorAll("#auth .seg button").forEach((b) => b.classList.toggle("active", b.dataset.mode === m));
     $("auth-name-row").hidden = m !== "signup";
-    $("auth-submit").textContent = m === "signup" ? "Create account 🚀" : "Sign in";
+    $("auth-submit").textContent = m === "signup" ? "Create account" : "Sign in";
     $("auth-password").autocomplete = m === "signup" ? "new-password" : "current-password";
     $("auth-error").hidden = true;
     $("auth-invite-row").hidden = m !== "signup" || !inviteRequired;
@@ -264,7 +266,7 @@ async function setupAuth() {
       localStorage.setItem("binflip.token", data.token);
       $("auth-password").value = "";
       $("auth").hidden = true;
-      if (authMode === "signup") confetti(["🎉", "♻️", "💸"]);
+      if (authMode === "signup") confetti();
       await afterSignIn();
     } catch (err) {
       $("auth-error").textContent = err.message;
@@ -298,7 +300,7 @@ async function afterSignIn() {
       const { lobby } = await api("lobbies/join", { method: "POST", body: { code: join } });
       setLobby(lobby.id);
       await refreshMe();
-      app.toast(`Joined ${lobby.name}! 🎉`);
+      app.toast(`Joined ${lobby.name}`);
       app.showView("crew");
     } catch (err) {
       app.toast(err.message);
@@ -333,22 +335,13 @@ function setLobby(id) {
 const seenKey = (id) => `binflip.seen.${id}`;
 function renderUnread() {
   const unread = (state.me?.lobbies || []).some((l) => l.activity_at && l.activity_at > Number(localStorage.getItem(seenKey(l.id)) || 0));
-  document.querySelector('.tab[data-view="crew"]')?.classList.toggle("unread", unread && !(currentView === "crew" && state.crewTab === "feed"));
+  document.querySelector('.tab[data-view="crew"]')?.classList.toggle("unread", unread && currentView !== "crew");
 }
 let currentView = "";
 
-function lobbyBar(where) {
-  const ls = state.me?.lobbies || [];
-  if (!ls.length) return "";
-  return `<div class="lobby-bar">
-    <select data-lobby-select="${where}">${ls.map((l) => `<option value="${esc(l.id)}" ${l.id === state.lobbyId ? "selected" : ""}>${esc(l.name)} (${l.member_count})</option>`).join("")}</select>
-    <button class="secondary small" data-act="crew-menu" type="button">👥 Invite / crews</button>
-  </div>`;
-}
-
 function noLobby() {
   return `<div class="card empty-crew">
-    <div class="big-emoji">🏴‍☠️</div>
+    <div class="welcome-icon">${icon("users")}</div>
     <h3>Start a crew</h3>
     <p class="muted small">Make a crew for your bin-store friends: share pulls, trash talk, fight for the weekly crown and plan Saturday hunts.</p>
     <form data-form="create-lobby" class="inline-form"><input name="name" placeholder="Crew name, e.g. Bin Bandits" maxlength="40" required /><button class="primary" type="submit">Create</button></form>
@@ -365,7 +358,7 @@ function bindLobbyForms(root) {
       setLobby(l.id);
       await refreshMe();
       closeSheet();
-      confetti(["🏴‍☠️", "🎉"]);
+      confetti();
       renderView(currentView);
       openCrewMenu();
     } catch (err) {
@@ -379,7 +372,7 @@ function bindLobbyForms(root) {
       setLobby(l.id);
       await refreshMe();
       closeSheet();
-      app.toast(`Joined ${l.name}! 🎉`);
+      app.toast(`Joined ${l.name}`);
       renderView(currentView);
     } catch (err) {
       app.toast(err.message);
@@ -398,35 +391,52 @@ function inviteUrl(code) {
   return `${location.origin}${location.pathname}?join=${encodeURIComponent(code)}`;
 }
 
+async function shareInvite() {
+  const l = lobby();
+  if (!l) return;
+  const url = inviteUrl(l.code);
+  const text = `Join my BinFlip crew "${l.name}". Code: ${l.code}`;
+  try {
+    if (navigator.share) await navigator.share({ title: "BinFlip crew", text, url });
+    else {
+      await navigator.clipboard.writeText(`${text}\n${url}`);
+      app.toast("Invite link copied");
+    }
+  } catch { /* cancelled */ }
+}
+
+/** Crew switcher, like Discord's server list: switch, invite, create, join, leave. */
 function openCrewMenu() {
   const l = lobby();
+  const ls = state.me?.lobbies || [];
   openSheet(`
-    ${l ? `<h3>${esc(l.name)}</h3>
-    <p class="muted small">Invite your friends with this code or link:</p>
+    <h3>Your crews</h3>
+    <div class="crew-list">${ls.map((x) => `<button class="crew-item ${x.id === state.lobbyId ? "active" : ""}" data-switch="${esc(x.id)}" type="button">
+      <span class="crew-badge">${esc(x.name.trim().slice(0, 2).toUpperCase())}</span>
+      <span class="crew-meta"><b>${esc(x.name)}</b><span class="muted small">${plural(x.member_count, "member")}</span></span>
+      ${x.id === state.lobbyId ? icon("check", "crew-check") : ""}</button>`).join("")}</div>
+    ${l ? `<div class="set-group-title">Invite to ${esc(l.name)}</div>
     <div class="invite-code">${esc(l.code)}</div>
-    <button class="primary full" data-act="share-invite" type="button">📨 Send invite</button>
-    <button class="ghost small danger-text" data-act="leave" type="button">Leave this crew</button>
-    <hr />` : ""}
-    <h4>New crew</h4>
+    <button class="primary full" data-act="share-invite" type="button">${icon("invite")} Send invite link</button>` : ""}
+    <div class="set-group-title">Create a crew</div>
     <form data-form="create-lobby" class="inline-form"><input name="name" placeholder="Crew name" maxlength="40" required /><button class="secondary" type="submit">Create</button></form>
-    <h4>Join a crew</h4>
+    <div class="set-group-title">Join with a code</div>
     <form data-form="join-lobby" class="inline-form"><input name="code" placeholder="Invite code" maxlength="12" autocapitalize="characters" required /><button class="secondary" type="submit">Join</button></form>
+    ${l ? `<button class="ghost small danger-text leave-crew" data-act="leave" type="button">Leave ${esc(l.name)}</button>` : ""}
   `);
   const sheet = $("sheet-body");
   bindLobbyForms(sheet);
-  sheet.querySelector('[data-act="share-invite"]')?.addEventListener("click", async () => {
-    const url = inviteUrl(l.code);
-    const text = `Join my BinFlip crew "${l.name}" 🏴‍☠️ Code: ${l.code}`;
-    try {
-      if (navigator.share) await navigator.share({ title: "BinFlip crew", text, url });
-      else {
-        await navigator.clipboard.writeText(`${text}\n${url}`);
-        app.toast("Invite link copied 📋");
-      }
-    } catch { /* cancelled */ }
-  });
+  sheet.querySelectorAll("[data-switch]").forEach((b) =>
+    b.addEventListener("click", () => {
+      setLobby(b.dataset.switch);
+      state.roster = null;
+      closeSheet();
+      renderView(currentView);
+    }),
+  );
+  sheet.querySelector('[data-act="share-invite"]')?.addEventListener("click", shareInvite);
   sheet.querySelector('[data-act="leave"]')?.addEventListener("click", async () => {
-    if (!confirm(`Leave ${l.name}? Your posts stay, but you won't see the crew.`)) return;
+    if (!confirm(`Leave ${l.name}? Your messages stay, but you won't see the crew.`)) return;
     await api(`lobbies/${l.id}/leave`, { method: "POST" }).catch((e) => app.toast(e.message));
     setLobby("");
     await refreshMe();
@@ -476,143 +486,286 @@ function renderCrew() {
     bindLobbyForms(root);
     return;
   }
-  const tabs = [["feed", "🔥 Feed"], ["board", "🏆 Leaderboard"], ["awards", "🎖️ Awards"]];
-  root.innerHTML = `${lobbyBar("crew")}
-    <div id="roster" class="roster"></div>
-    <div class="chips crew-tabs">${tabs.map(([k, l]) => `<button class="chip ${state.crewTab === k ? "active" : ""}" data-crew-tab="${k}" type="button">${l}</button>`).join("")}</div>
-    <div id="crew-body"></div>`;
-  bindLobbyForms(root);
-  root.querySelectorAll("[data-crew-tab]").forEach((b) =>
-    b.addEventListener("click", () => {
-      state.crewTab = b.dataset.crewTab;
-      renderCrew();
-    }),
-  );
-  drawRoster();
-  if (state.crewTab === "feed") renderFeed();
-  if (state.crewTab === "board") renderBoard();
-  if (state.crewTab === "awards") renderAwards();
+  const l = lobby();
+  root.innerHTML = `<div class="crew-top">
+      ${channelHead()}
+      <button class="pinned-board" id="pinned-board" type="button" aria-label="Open leaderboard">
+        <span class="pin-label">${icon("trophy")}<span>This week</span></span>
+        <span class="pin-ranks" id="pin-ranks"><span class="muted small">Loading…</span></span>
+        ${icon("chevronRight", "pin-go")}
+      </button>
+    </div>
+    <div id="chat" class="chat"><p class="muted center-text">Loading…</p></div>
+    <form class="composer" id="composer" autocomplete="off">
+      <button class="composer-plus" data-act="attach" type="button" aria-label="Share a find or photo">${icon("plus")}</button>
+      <input id="chat-input" name="body" maxlength="280" placeholder="Message #${esc(slug(l.name))}" enterkeyhint="send" />
+      <button class="composer-send" type="submit" aria-label="Send">${icon("send")}</button>
+    </form>`;
+  bindChannelHead(root);
+  $("pinned-board").addEventListener("click", openBoardSheet);
+  root.querySelector('[data-act="attach"]').addEventListener("click", openAttachMenu);
+  $("composer").addEventListener("submit", sendMessage);
+  drawPinned();
+  loadChat();
 }
 
-async function drawRoster() {
-  let members;
+const slug = (name) => String(name).toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "crew";
+
+/** Discord-style channel header: # crew-name (switch crews), members, invite. */
+function channelHead() {
+  const l = lobby();
+  return `<div class="channel-head">
+    <button class="channel-name" data-act="crew-menu" type="button">${icon("hash")}<b>${esc(slug(l.name))}</b>${icon("chevronDown", "ic-sm")}</button>
+    <div class="channel-tools">
+      <button class="icon-btn" data-act="members" type="button" aria-label="Members">${icon("users")}<span>${l.member_count}</span></button>
+      <button class="icon-btn" data-act="invite" type="button" aria-label="Invite">${icon("invite")}</button>
+    </div>
+  </div>`;
+}
+function bindChannelHead(root) {
+  root.querySelector('.channel-head [data-act="crew-menu"]').addEventListener("click", openCrewMenu);
+  root.querySelector('.channel-head [data-act="members"]').addEventListener("click", openMembers);
+  root.querySelector('.channel-head [data-act="invite"]').addEventListener("click", shareInvite);
+}
+
+// ----- pinned leaderboard (always visible, one line) -----
+async function drawPinned() {
+  let s;
   try {
-    members = await roster(true);
+    s = await getStats(windowFor("week"));
   } catch {
     return;
   }
-  const box = $("roster");
+  const box = $("pin-ranks");
   if (!box) return;
   const meId = state.me.user.id;
-  box.innerHTML = members.map((m) => {
-    const u = m.id === meId ? { ...m, ...state.me.user, xp: state.me.stats.xp } : m;
-    return `<div class="roster-member ${m.id === meId ? "me" : ""}">${heroBtn(u, "lg")}<span class="roster-name">${esc(u.name)}</span><span class="roster-title">${esc(levelInfo(u.xp).title)}</span></div>`;
-  }).join("") + `<button class="roster-member roster-add" data-act="crew-menu-roster" type="button"><span class="roster-plus">+</span><span class="roster-name">Invite</span></button>`;
-  box.querySelector('[data-act="crew-menu-roster"]').addEventListener("click", openCrewMenu);
+  const rows = [...s.members].sort((a, b) => b.banked - a.banked || b.xp - a.xp).slice(0, 3);
+  box.innerHTML = rows.map((m, i) => {
+    const u = m.user.id === meId ? { ...m.user, ...state.me.user, xp: state.me.stats.xp } : m.user;
+    return `<span class="pin-rank ${u.id === meId ? "me" : ""}"><i class="rank-n r${i + 1}">${i + 1}</i>${hero(u, "chip", { badge: false })}<b>${esc(u.name)}</b><em class="${m.banked < 0 ? "neg" : ""}">${m.banked ? signedUsd(m.banked) : `${m.xp} XP`}</em></span>`;
+  }).join("");
 }
 
-// ----- feed -----
-async function renderFeed(more = false) {
-  const body = $("crew-body");
-  const l = lobby();
-  if (!more) {
-    body.innerHTML = `
-      <div class="post-find-wrap"><button class="post-find" data-act="post-find" type="button"><span class="plus">+</span> Post a find</button></div>
-      <div id="feed-list" class="post-list"><p class="muted center-text">Loading…</p></div>`;
-    body.querySelector('[data-act="post-find"]').addEventListener("click", () => app.pickFind(lobby()));
-  }
+function openBoardSheet(tab = "board") {
+  if (typeof tab !== "string") tab = "board";
+  state.crewTab = tab;
+  openSheet(`<div class="board-sheet">
+    <div class="seg board-seg">${[["board", "Leaderboard"], ["awards", "Awards"]].map(([k, l]) => `<button class="${tab === k ? "active" : ""}" data-crew-tab="${k}" type="button">${l}</button>`).join("")}</div>
+    <div id="crew-body"></div></div>`);
+  $("sheet-body").querySelectorAll("[data-crew-tab]").forEach((b) => b.addEventListener("click", () => openBoardSheet(b.dataset.crewTab)));
+  if (tab === "board") renderBoard();
+  else renderAwards();
+}
+
+// ----- members (Discord member list) -----
+async function openMembers() {
+  openSheet(`<p class="muted center-text">Loading…</p>`);
+  let members;
   try {
-    const before = more && state.feed.length ? state.feed[state.feed.length - 1].created_at : "";
-    const { posts } = await api(`lobbies/${l.id}/feed${before ? `?before=${before}` : ""}`);
-    if (lobby()?.id !== l.id || currentView !== "crew" || state.crewTab !== "feed") return;
-    state.feed = more ? [...state.feed, ...posts] : posts;
-    state.feedDone = posts.length < 20;
-    if (state.feed[0]) localStorage.setItem(seenKey(l.id), String(Math.max(Date.now(), state.feed[0].created_at)));
-    else localStorage.setItem(seenKey(l.id), String(Date.now()));
-    renderUnread();
-    drawFeed();
+    members = await roster(true);
   } catch (err) {
-    $("feed-list").innerHTML = `<p class="muted center-text">${esc(err.message)}</p>`;
-  }
-}
-
-function drawFeed() {
-  const list = $("feed-list");
-  if (!list) return;
-  if (!state.feed.length) {
-    list.innerHTML = `<div class="card empty-crew"><div class="big-emoji">🦗</div><p class="muted">Crickets… Scan something and tap <b>📣 Brag to the crew</b>, or post a food find.</p></div>`;
+    $("sheet-body").innerHTML = `<p class="muted center-text">${esc(err.message)}</p>`;
     return;
   }
-  list.innerHTML = state.feed.map(postCard).join("") + (state.feedDone ? "" : `<button class="secondary full" data-act="more" type="button">Load more</button>`);
-  list.querySelector('[data-act="more"]')?.addEventListener("click", () => renderFeed(true));
-  bindPostCards(list);
+  const meId = state.me.user.id;
+  const list = members
+    .map((m) => (m.id === meId ? { ...m, ...state.me.user, xp: state.me.stats.xp } : m))
+    .sort((a, b) => b.xp - a.xp);
+  $("sheet-body").innerHTML = `<h3>${esc(lobby().name)}</h3>
+    <div class="member-group">Members — ${list.length}</div>
+    <div class="member-list">${list.map((u) => {
+      const L = levelInfo(u.xp);
+      return `<button class="member-row" data-hero="${esc(u.id)}" type="button">${hero(u, "sm", { badge: false })}
+        <span class="member-who"><b>${esc(u.name)}${u.id === meId ? ' <span class="you-tag">you</span>' : ""}</b><span class="muted small">Lv ${L.lvl} · ${esc(L.title)}</span></span></button>`;
+    }).join("")}</div>
+    <button class="primary full" data-act="invite" type="button">${icon("invite")} Invite friends</button>`;
+  $("sheet-body").querySelector('[data-act="invite"]').addEventListener("click", shareInvite);
+}
+
+// ----- chat -----
+let chatTimer = null;
+async function loadChat({ older = false, quiet = false } = {}) {
+  const l = lobby();
+  if (!l) return;
+  const chat = $("chat");
+  try {
+    const before = older && state.feed.length ? state.feed[state.feed.length - 1].created_at : "";
+    const { posts } = await api(`lobbies/${l.id}/feed${before ? `?before=${before}` : ""}`);
+    if (lobby()?.id !== l.id || currentView !== "crew" || !$("chat")) return;
+    const sig = JSON.stringify(state.feed);
+    if (older) {
+      state.feed = [...state.feed, ...posts];
+      state.feedDone = posts.length < 20;
+    } else {
+      // Newest page replaces what we had for that time range (picks up edits, deletes and reactions).
+      const ids = new Set(posts.map((p) => p.id));
+      const oldest = posts.length ? posts[posts.length - 1].created_at : Infinity;
+      const kept = posts.length < 20 ? [] : state.feed.filter((p) => !ids.has(p.id) && p.created_at < oldest);
+      if (!quiet || !state.feed.length) state.feedDone = posts.length < 20;
+      state.feed = [...posts, ...kept];
+    }
+    localStorage.setItem(seenKey(l.id), String(Math.max(Date.now(), state.feed[0]?.created_at || 0)));
+    renderUnread();
+    if (quiet && sig === JSON.stringify(state.feed)) return;
+    const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 120;
+    const fromBottom = document.documentElement.scrollHeight - window.scrollY;
+    drawChat();
+    if (older) window.scrollTo(0, document.documentElement.scrollHeight - fromBottom);
+    else if (!quiet || atBottom) scrollChatEnd();
+  } catch (err) {
+    if (!quiet && chat) chat.innerHTML = `<p class="muted center-text">${esc(err.message)}</p>`;
+  }
+}
+
+const scrollChatEnd = () => requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
+
+function dayLabel(t) {
+  const d = new Date(t);
+  return d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+}
+function stamp(t) {
+  const d = new Date(t);
+  const today = new Date();
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === today.toDateString()) return `Today at ${time}`;
+  const y = new Date(today);
+  y.setDate(today.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return `Yesterday at ${time}`;
+  return `${d.toLocaleDateString()} ${time}`;
+}
+const clock = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const replies = (n) => `${n} ${n === 1 ? "reply" : "replies"}`;
+
+function drawChat() {
+  const chat = $("chat");
+  if (!chat) return;
+  const msgs = [...state.feed].reverse();
+  if (!msgs.length) {
+    chat.innerHTML = `<div class="chat-welcome">
+      <div class="welcome-icon">${icon("hash")}</div>
+      <h3>Welcome to #${esc(slug(lobby().name))}</h3>
+      <p class="muted">This is the start of your crew's channel. Say hi, share a find from your inventory with <b>+</b>, or post a photo of today's haul.</p></div>`;
+    return;
+  }
+  let html = state.feedDone ? `<div class="chat-start muted small">This is the start of #${esc(slug(lobby().name))}</div>` : `<button class="load-older" data-act="older" type="button">Load older messages</button>`;
+  let prev = null;
+  for (const p of msgs) {
+    const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(p.created_at).toDateString();
+    if (newDay) html += `<div class="day-sep"><span>${dayLabel(p.created_at)}</span></div>`;
+    const grouped = !newDay && prev.user_id === p.user_id && p.created_at - prev.created_at < 7 * 60000;
+    html += message(p, grouped);
+    prev = p;
+  }
+  chat.innerHTML = html;
+  chat.querySelector('[data-act="older"]')?.addEventListener("click", () => loadChat({ older: true }));
+  bindPostCards(chat);
+  chat.querySelectorAll(".msg").forEach((m) =>
+    m.addEventListener("click", (e) => {
+      if (e.target.closest("button, a, input")) return;
+      openMsgMenu(m.dataset.msg);
+    }),
+  );
+}
+
+function message(p, grouped) {
+  const u = postUser(p);
+  const L = levelInfo(p.user_xp || 0);
+  return `<div class="msg ${grouped ? "cont" : ""}" data-msg="${esc(p.id)}">
+    <div class="msg-gutter">${grouped ? `<span class="msg-clock">${clock(p.created_at)}</span>` : heroBtn(u, "sm")}</div>
+    <div class="msg-main">
+      ${grouped ? "" : `<div class="msg-head"><button class="msg-author" data-hero="${esc(p.user_id)}" type="button">${esc(p.user_name)}</button><span class="lvl-tag">Lv ${L.lvl}</span><span class="msg-time">${stamp(p.created_at)}</span></div>`}
+      ${p.caption ? `<div class="msg-text">${esc(p.caption)}${p.edited_at ? ' <span class="edited">(edited)</span>' : ""}</div>` : ""}
+      ${p.kind === "photo" && p.thumb ? `<button class="msg-attach" data-open-post="${esc(p.id)}" type="button"><img src="${esc(p.thumb)}" alt="" loading="lazy"></button>` : ""}
+      ${p.kind === "pull" ? embed(p) : ""}
+      ${reactionBar(p)}
+    </div>
+  </div>`;
 }
 
 function rcls(r) {
   return r == null ? "none" : r >= 5 ? "good" : r >= 3 ? "ok" : "bad";
 }
 
-function reactionBar(p) {
-  return `<div class="reactions">${REACTIONS.map((e) => {
-    const r = p.reactions?.[e];
-    return `<button class="react ${r?.mine ? "mine" : ""}" data-react="${e}" data-post="${esc(p.id)}" type="button">${e}${r?.n ? `<b>${r.n}</b>` : ""}</button>`;
-  }).join("")}<button class="react comments-btn" data-open-post="${esc(p.id)}" type="button">💬${p.comment_count ? `<b>${p.comment_count}</b>` : ""}</button></div>`;
-}
-
-function pullLine(p) {
-  if (p.kind !== "pull") return "";
+/** A scanned pull, shown like a Discord rich embed. */
+function embed(p) {
   const sold = p.sold_usd != null;
-  const profit = (sold ? p.sold_usd : p.value_usd ?? 0) - (p.paid_usd || 0);
-  return `<div class="pull-line">
-    <span>Paid <b>${usd(p.paid_usd)}</b> → ${sold ? "Sold" : "Worth ~"} <b>${usd(sold ? p.sold_usd : p.value_usd)}</b></span>
-    ${sold ? `<span class="sold-tag ${profit >= 0 ? "" : "loss"}">${profit >= 0 ? "💰 SOLD" : "💀 SOLD"} ${signedUsd(profit)}</span>` : p.multiple ? `<span class="x-tag">${fmtX(p.multiple)}</span>` : ""}
+  const worth = sold ? p.sold_usd : p.value_usd;
+  const profit = worth == null ? null : worth - (p.paid_usd || 0);
+  return `<div class="embed ${rcls(p.rating)}">
+    <div class="embed-body">
+      <div class="embed-kicker">${sold ? `${icon("check", "ic-inline")} Sold` : "Pulled a flip"}${p.rating != null ? ` · Flip rating <b>${p.rating}/10</b>` : ""}${p.multiple ? ` · ${fmtX(p.multiple)}` : ""}</div>
+      <button class="embed-title" data-open-post="${esc(p.id)}" type="button">${esc(p.item_name || "A find")}</button>
+      <div class="embed-fields">
+        <div><span>Paid</span><b>${usd(p.paid_usd)}</b></div>
+        <div><span>${sold ? "Sold for" : "Worth"}</span><b>${usd(worth)}</b></div>
+        <div><span>${sold ? "Profit" : "Potential"}</span><b class="${profit == null ? "" : profit >= 0 ? "pos" : "neg"}">${signedUsd(profit)}</b></div>
+      </div>
+    </div>
+    ${p.thumb ? `<button class="embed-thumb" data-open-post="${esc(p.id)}" type="button"><img src="${esc(p.thumb)}" alt="" loading="lazy"></button>` : ""}
   </div>`;
 }
 
-function postCard(p) {
-  const img = p.thumb ? `<button class="post-img" data-open-post="${esc(p.id)}" type="button"><img src="${esc(p.thumb)}" alt="">${
-    p.kind === "pull" && p.rating != null ? `<span class="post-rating ${rcls(p.rating)}">${p.rating}<small>/10</small></span>` : ""}</button>` : "";
-  return `<article class="post card">
-    <div class="post-head">${heroBtn(postUser(p))}<div class="post-who"><b>${esc(p.user_name)}</b><div class="muted small">${p.kind === "pull" ? "flipped a pull" : "posted a find"} · ${timeAgo(p.created_at)}${p.edited_at ? " · edited" : ""}</div></div>
-      ${p.user_id === state.me?.user.id ? `<button class="post-menu" data-post-menu="${esc(p.id)}" type="button" aria-label="Edit or delete">⋯</button>` : ""}</div>
-    ${img}
-    ${p.item_name ? `<div class="post-title">${esc(p.item_name)}</div>` : ""}
-    ${pullLine(p)}
-    ${p.caption ? `<p class="post-caption">${esc(p.caption)}</p>` : ""}
-    ${reactionBar(p)}
-  </article>`;
+/** Reaction pills (only ones in use) and the thread link, like Discord. */
+function reactionBar(p) {
+  const used = REACTIONS.filter((e) => p.reactions?.[e]?.n);
+  const pills = used.map((e) => {
+    const r = p.reactions[e];
+    const [ic, label] = REACTION_ICONS[e];
+    return `<button class="react ${r.mine ? "mine" : ""} rx-${ic}" data-react="${e}" data-post="${esc(p.id)}" type="button" aria-label="${label}">${icon(ic)}<b>${r.n}</b></button>`;
+  }).join("");
+  const add = `<button class="react react-add" data-react-add="${esc(p.id)}" type="button" aria-label="Add reaction">${icon("smile")}</button>`;
+  const thread = p.comment_count ? `<button class="thread-link" data-open-post="${esc(p.id)}" type="button">${icon("thread")}${replies(p.comment_count)}</button>` : "";
+  return `<div class="reactions">${pills}${used.length ? add : ""}</div>${thread}`;
 }
 
 function bindPostCards(root) {
   root.querySelectorAll("[data-react]").forEach((b) => b.addEventListener("click", () => toggleReaction(b.dataset.post, b.dataset.react)));
+  root.querySelectorAll("[data-react-add]").forEach((b) => b.addEventListener("click", () => openMsgMenu(b.dataset.reactAdd)));
   root.querySelectorAll("[data-open-post]").forEach((b) => b.addEventListener("click", () => openPost(b.dataset.openPost)));
-  root.querySelectorAll("[data-post-menu]").forEach((b) => b.addEventListener("click", () => postMenu(b.dataset.postMenu)));
 }
 
-// ----- edit / delete your own posts -----
+// ----- message actions (tap a message) -----
 const findPost = (id) => state.feed.find((x) => x.id === id) || (openPostData?.post.id === id ? openPostData.post : null);
 
-function postMenu(id) {
+function openMsgMenu(id) {
   const p = findPost(id);
   if (!p) return;
-  openSheet(`<h3>Your post</h3>
-    <p class="muted small">${esc(p.item_name || p.caption || "Photo post")}</p>
+  const mine = p.user_id === state.me?.user.id;
+  openSheet(`<div class="msg-menu">
+    <div class="react-picker">${REACTIONS.map((e) => {
+      const [ic, label] = REACTION_ICONS[e];
+      return `<button class="react-pick rx-${ic} ${p.reactions?.[e]?.mine ? "mine" : ""}" data-pick="${e}" type="button" aria-label="${label}">${icon(ic)}<span>${label}</span></button>`;
+    }).join("")}</div>
     <div class="menu-list">
-      <button class="secondary full" data-act="edit" type="button">✏️ Edit post</button>
-      <button class="danger full" data-act="delete" type="button">🗑️ Delete post</button>
-    </div>`);
-  $("sheet-body").querySelector('[data-act="edit"]').addEventListener("click", () => editPost(id));
-  $("sheet-body").querySelector('[data-act="delete"]').addEventListener("click", () => deletePost(id));
+      <button class="menu-item" data-act="reply" type="button">${icon("thread")}<span>Reply in thread</span></button>
+      ${p.caption ? `<button class="menu-item" data-act="copy" type="button">${icon("check")}<span>Copy text</span></button>` : ""}
+      ${mine ? `<button class="menu-item" data-act="edit" type="button">${icon("edit")}<span>Edit message</span></button>
+      <button class="menu-item danger-text" data-act="delete" type="button">${icon("trash")}<span>Delete message</span></button>` : ""}
+    </div></div>`);
+  const sheet = $("sheet-body");
+  sheet.querySelectorAll("[data-pick]").forEach((b) =>
+    b.addEventListener("click", () => {
+      closeSheet();
+      toggleReaction(id, b.dataset.pick);
+    }),
+  );
+  sheet.querySelector('[data-act="reply"]').addEventListener("click", () => openPost(id));
+  sheet.querySelector('[data-act="copy"]')?.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(p.caption); app.toast("Copied"); } catch { /* not allowed */ }
+    closeSheet();
+  });
+  sheet.querySelector('[data-act="edit"]')?.addEventListener("click", () => editPost(id));
+  sheet.querySelector('[data-act="delete"]')?.addEventListener("click", () => deletePost(id));
 }
 
 function editPost(id, { reopen = false } = {}) {
   const p = findPost(id);
   if (!p) return;
-  openSheet(`<h3>✏️ Edit post</h3>
+  openSheet(`<h3>Edit message</h3>
     ${p.thumb ? `<img class="edit-thumb" src="${esc(p.thumb)}" alt="">` : ""}
     <form id="edit-post">
       ${p.kind === "pull" ? `<label class="field"><span>Item</span><input name="item_name" maxlength="120" value="${esc(p.item_name || "")}" required /></label>` : ""}
-      <label class="field"><span>Caption</span><textarea name="caption" maxlength="280" rows="3" placeholder="Say something…">${esc(p.caption || "")}</textarea></label>
+      <label class="field"><span>${p.kind === "text" ? "Message" : "Caption"}</span><textarea name="caption" maxlength="280" rows="3" ${p.kind === "text" ? "required" : ""} placeholder="Say something…">${esc(p.caption || "")}</textarea></label>
       <button class="primary full" type="submit">Save</button>
     </form>`);
   const form = $("edit-post");
@@ -626,12 +779,12 @@ function editPost(id, { reopen = false } = {}) {
       for (const target of [state.feed.find((x) => x.id === id), openPostData?.post.id === id ? openPostData.post : null]) {
         if (target) Object.assign(target, { caption: body.caption || null, item_name: body.item_name ?? target.item_name, edited_at: r.edited_at || Date.now() });
       }
-      app.toast("Post updated ✓");
+      app.toast("Saved");
       if (reopen && openPostData?.post.id === id) {
         openSheet("");
         drawPost();
       } else closeSheet();
-      if (currentView === "crew" && state.crewTab === "feed") drawFeed();
+      if (currentView === "crew") drawChat();
     } catch (err) {
       app.toast(err.message);
       form.querySelector("button").disabled = false;
@@ -640,20 +793,20 @@ function editPost(id, { reopen = false } = {}) {
 }
 
 async function deletePost(id) {
-  if (!confirm("Delete this post from the crew? Its reactions and comments go too.")) return;
+  if (!confirm("Delete this message for everyone? Its reactions and replies go too.")) return;
   try {
     await api(`posts/${id}`, { method: "DELETE" });
     state.feed = state.feed.filter((x) => x.id !== id);
     closeSheet();
-    app.toast("Post deleted");
-    if (currentView === "crew" && state.crewTab === "feed") drawFeed();
+    app.toast("Message deleted");
+    if (currentView === "crew") drawChat();
   } catch (err) {
     app.toast(err.message);
   }
 }
 
 async function toggleReaction(postId, emoji) {
-  const p = state.feed.find((x) => x.id === postId) || openPostData?.post;
+  const p = findPost(postId);
   if (!p) return;
   const before = JSON.stringify(p.reactions || {});
   // optimistic update
@@ -677,17 +830,50 @@ async function toggleReaction(postId, emoji) {
 function redrawPost(p) {
   const inFeed = state.feed.find((x) => x.id === p.id);
   if (inFeed && inFeed !== p) inFeed.reactions = p.reactions;
-  if (currentView === "crew" && state.crewTab === "feed") drawFeed();
-  if (!$("sheet").hidden && openPostData?.post.id === p.id) {
-    const bar = $("sheet-body").querySelector(".reactions");
-    if (bar) {
-      bar.outerHTML = reactionBar(p);
-      bindPostCards($("sheet-body").querySelector(".post-detail"));
-    }
+  if (currentView === "crew") {
+    const y = window.scrollY;
+    drawChat();
+    window.scrollTo(0, y);
+  }
+  if (!$("sheet").hidden && openPostData?.post.id === p.id && $("sheet-body").querySelector(".thread")) drawPost();
+}
+
+// ----- composer -----
+async function sendMessage(e) {
+  e.preventDefault();
+  const input = $("chat-input");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  try {
+    const { post } = await api(`lobbies/${lobby().id}/posts`, { method: "POST", body: { kind: "text", caption: text } });
+    state.feed.unshift(post);
+    drawChat();
+    scrollChatEnd();
+    setTimeout(refreshMe, 800);
+  } catch (err) {
+    input.value = text;
+    app.toast(err.message);
   }
 }
 
-// ----- post detail + comments -----
+function openAttachMenu() {
+  openSheet(`<h3>Share with #${esc(slug(lobby().name))}</h3>
+    <div class="menu-list">
+      <button class="menu-item" data-act="post-find" type="button">${icon("box")}<span><b>Share a find</b><small>Pick something from your Inventory</small></span></button>
+      <label class="menu-item">${icon("image")}<span><b>Upload a photo</b><small>Food find, today's haul, the line at the door</small></span><input id="attach-photo" type="file" accept="image/*" hidden /></label>
+      <button class="menu-item" data-act="scan" type="button">${icon("camera")}<span><b>Scan something new</b><small>Rate it, then share it here</small></span></button>
+    </div>`);
+  const sheet = $("sheet-body");
+  sheet.querySelector('[data-act="post-find"]').addEventListener("click", () => { closeSheet(); app.pickFind(lobby()); });
+  sheet.querySelector('[data-act="scan"]').addEventListener("click", () => { closeSheet(); app.showView("scan"); });
+  $("attach-photo").addEventListener("change", (e) => {
+    const f = e.target.files?.[0];
+    if (f) openComposer(f);
+  });
+}
+
+// ----- thread (a message and its replies) -----
 let openPostData = null;
 async function openPost(postId) {
   openSheet(`<p class="muted center-text">Loading…</p>`);
@@ -701,16 +887,20 @@ async function openPost(postId) {
 }
 
 function commentList(comments) {
-  if (!comments.length) return `<p class="muted small center-text">No trash talk yet. Be the first 😈</p>`;
+  if (!comments.length) return `<p class="muted small center-text no-replies">No replies yet. Start the trash talk.</p>`;
   const meId = state.me?.user.id;
-  return comments.map((c) => `<div class="comment">${heroBtn(postUser(c), "sm")}<div class="comment-body" data-comment="${esc(c.id)}"><b>${esc(c.user_name)}</b> <span class="muted small">${timeAgo(c.created_at)}${c.edited_at ? " · edited" : ""}</span>
-    <div class="comment-text">${esc(c.body)}</div>
-    ${c.user_id === meId ? `<div class="comment-actions"><button class="ghost tiny-btn" data-edit-comment="${esc(c.id)}" type="button">Edit</button><button class="ghost tiny-btn danger-text" data-del-comment="${esc(c.id)}" type="button">Delete</button></div>` : ""}</div></div>`).join("");
+  return comments.map((c) => `<div class="msg reply">
+    <div class="msg-gutter">${heroBtn(postUser(c), "sm")}</div>
+    <div class="msg-main comment-body" data-comment="${esc(c.id)}">
+      <div class="msg-head"><button class="msg-author" data-hero="${esc(c.user_id)}" type="button">${esc(c.user_name)}</button><span class="msg-time">${stamp(c.created_at)}</span></div>
+      <div class="comment-text msg-text">${esc(c.body)}${c.edited_at ? ' <span class="edited">(edited)</span>' : ""}</div>
+      ${c.user_id === meId ? `<div class="comment-actions"><button class="tiny-btn" data-edit-comment="${esc(c.id)}" type="button">Edit</button><button class="tiny-btn danger-text" data-del-comment="${esc(c.id)}" type="button">Delete</button></div>` : ""}
+    </div></div>`).join("");
 }
 
-function commentBox() {
-  return `<div class="trash-chips">${TRASH_TALK.map((t) => `<button class="chip small" data-trash="${esc(t)}" type="button">${esc(t)}</button>`).join("")}</div>
-    <form class="inline-form" data-form="comment"><input name="body" maxlength="500" placeholder="Talk your trash…" autocomplete="off" required /><button class="primary" type="submit">Send</button></form>`;
+function commentBox(chips = TRASH_TALK, placeholder = "Reply in thread") {
+  return `<div class="trash-chips">${chips.map((t) => `<button class="chip small" data-trash="${esc(t)}" type="button">${esc(t)}</button>`).join("")}</div>
+    <form class="composer in-sheet" data-form="comment" autocomplete="off"><input name="body" maxlength="500" placeholder="${esc(placeholder)}" required /><button class="composer-send" type="submit" aria-label="Send">${icon("send")}</button></form>`;
 }
 
 function bindComments(root, postPath, list, redraw) {
@@ -740,7 +930,7 @@ function bindComments(root, postPath, list, redraw) {
   });
   root.querySelectorAll("[data-del-comment]").forEach((b) =>
     b.addEventListener("click", async () => {
-      if (!confirm("Delete this comment?")) return;
+      if (!confirm("Delete this reply?")) return;
       try {
         await api(`comments/${b.dataset.delComment}`, { method: "DELETE" });
         const i = list.findIndex((c) => c.id === b.dataset.delComment);
@@ -756,7 +946,7 @@ function bindComments(root, postPath, list, redraw) {
       const c = list.find((x) => x.id === b.dataset.editComment);
       const box = root.querySelector(`[data-comment="${CSS.escape(c.id)}"]`);
       box.querySelector(".comment-text").outerHTML = `<form class="inline-form comment-edit"><input name="body" maxlength="500" value="${esc(c.body)}" required /><button class="primary" type="submit">Save</button></form>`;
-      box.querySelector(".comment-actions").innerHTML = `<button class="ghost tiny-btn" data-cancel type="button">Cancel</button>`;
+      box.querySelector(".comment-actions").innerHTML = `<button class="tiny-btn" data-cancel type="button">Cancel</button>`;
       box.querySelector("[data-cancel]").addEventListener("click", redraw);
       const input = box.querySelector("input");
       input.focus();
@@ -778,28 +968,31 @@ function bindComments(root, postPath, list, redraw) {
 function drawPost() {
   const { post: p, comments } = openPostData;
   const mine = p.user_id === state.me?.user.id;
-  $("sheet-body").innerHTML = `<div class="post-detail">
-    <div class="post-head">${heroBtn(postUser(p))}<div><b>${esc(p.user_name)}</b><div class="muted small">${new Date(p.created_at).toLocaleString()}${p.edited_at ? " · edited" : ""}</div></div></div>
-    ${p.image || p.thumb ? `<img class="modal-photo" src="${esc(p.image || p.thumb)}" alt="">` : ""}
-    ${p.item_name ? `<h3>${esc(p.item_name)}</h3>` : ""}
-    ${p.kind === "pull" && p.rating != null ? `<div class="verdict ${rcls(p.rating)}">Flip rating ${p.rating}/10${p.multiple ? ` · ${fmtX(p.multiple)} their money` : ""}</div>` : ""}
-    ${pullLine(p)}
-    ${p.caption ? `<p class="post-caption">${esc(p.caption)}</p>` : ""}
-    ${reactionBar(p)}
-    <h4>Trash talk</h4>
+  $("sheet-body").innerHTML = `<div class="thread post-detail">
+    <div class="thread-head">${icon("thread")}<b>Thread</b></div>
+    <div class="msg thread-root">
+      <div class="msg-gutter">${heroBtn(postUser(p), "sm")}</div>
+      <div class="msg-main">
+        <div class="msg-head"><button class="msg-author" data-hero="${esc(p.user_id)}" type="button">${esc(p.user_name)}</button><span class="msg-time">${stamp(p.created_at)}</span></div>
+        ${p.caption ? `<div class="msg-text">${esc(p.caption)}${p.edited_at ? ' <span class="edited">(edited)</span>' : ""}</div>` : ""}
+        ${p.kind === "pull" ? embed(p.image ? { ...p, thumb: null } : p) : ""}
+        ${p.image || (p.kind === "photo" && p.thumb) ? `<img class="modal-photo" src="${esc(p.image || p.thumb)}" alt="">` : ""}
+        ${reactionBar({ ...p, comment_count: 0 })}
+      </div>
+    </div>
+    <div class="thread-sep"><span>${replies(comments.length)}</span></div>
     <div class="comments">${commentList(comments)}</div>
     ${commentBox()}
-    ${mine ? `<div class="modal-foot"><button class="ghost small" data-act="edit-post" type="button">✏️ Edit post</button><button class="ghost small danger-text" data-act="del-post" type="button">🗑️ Delete post</button></div>` : ""}
+    ${mine ? `<div class="modal-foot"><button class="ghost small" data-act="edit-post" type="button">${icon("edit")} Edit</button><button class="ghost small danger-text" data-act="del-post" type="button">${icon("trash")} Delete</button></div>` : ""}
   </div>`;
-  const root = $("sheet-body").querySelector(".post-detail");
-  root.querySelectorAll("[data-react]").forEach((b) => b.addEventListener("click", () => toggleReaction(b.dataset.post, b.dataset.react)));
-  root.querySelector(".comments-btn")?.addEventListener("click", () => root.querySelector('[data-form="comment"] input').focus());
+  const root = $("sheet-body").querySelector(".thread");
+  bindPostCards(root.querySelector(".thread-root"));
   bindComments(root, `posts/${p.id}`, comments, () => {
     p.comment_count = comments.length;
     const f = state.feed.find((x) => x.id === p.id);
     if (f) f.comment_count = comments.length;
     drawPost();
-    if (currentView === "crew" && state.crewTab === "feed") drawFeed();
+    if (currentView === "crew") drawChat();
   });
   root.querySelector('[data-act="edit-post"]')?.addEventListener("click", () => editPost(p.id, { reopen: true }));
   root.querySelector('[data-act="del-post"]')?.addEventListener("click", () => deletePost(p.id));
@@ -816,13 +1009,13 @@ export async function openComposer(file) {
   }
   const image = app.resize(img, 1000, 0.78);
   const thumb = app.resize(img, 480, 0.7);
-  openSheet(`<h3>Post a find</h3>
+  openSheet(`<h3>Upload to #${esc(slug(lobby().name))}</h3>
     <img class="modal-photo" src="${image}" alt="">
     <div class="trash-chips">${POST_TAGS.map((t) => `<button class="chip small" data-tag="${esc(t)}" type="button">${esc(t)}</button>`).join("")}</div>
-    <textarea id="compose-caption" maxlength="280" rows="3" placeholder="Say something… (where, how much, how good)"></textarea>
-    <button class="primary full" id="compose-post" type="button">Post to ${esc(lobby().name)}</button>`);
+    <textarea id="compose-caption" maxlength="280" rows="3" placeholder="Add a comment (optional)"></textarea>
+    <button class="primary full" id="compose-post" type="button">Upload</button>`);
   const cap = $("compose-caption");
-  $("sheet-body").querySelectorAll("[data-tag]").forEach((b) => b.addEventListener("click", () => { cap.value = cap.value ? `${b.dataset.tag} ${cap.value}` : `${b.dataset.tag} `; cap.focus(); }));
+  $("sheet-body").querySelectorAll("[data-tag]").forEach((b) => b.addEventListener("click", () => { cap.value = cap.value ? `${b.dataset.tag}: ${cap.value}` : `${b.dataset.tag}: `; cap.focus(); }));
   $("compose-post").addEventListener("click", async (e) => {
     e.target.disabled = true;
     try {
@@ -830,7 +1023,10 @@ export async function openComposer(file) {
       state.feed.unshift(post);
       closeSheet();
       xpPop(5);
-      drawFeed();
+      if (currentView === "crew") {
+        drawChat();
+        scrollChatEnd();
+      }
       setTimeout(refreshMe, 400);
     } catch (err) {
       app.toast(err.message);
@@ -850,18 +1046,18 @@ export function shareScan(scan, f, { paid, sold }) {
   return new Promise((resolve) => {
     const ls = state.me?.lobbies || [];
     if (!ls.length) {
-      app.toast("Make or join a crew first 👥");
+      app.toast("Make or join a crew first");
       resolve(null);
       app.showView("crew");
       return;
     }
     const posted = scan.posts || {};
     const c = app.cur();
-    openSheet(`<h3>📣 Brag to the crew</h3>
+    openSheet(`<h3>Share with the crew</h3>
       <p class="muted small">${esc(scan.result.item_name)} · paid ${formatMoney(paid, c)}${f.payout != null ? ` · worth ~${formatMoney(f.payout, c)}` : ""}</p>
-      <textarea id="brag-caption" maxlength="280" rows="2" placeholder="Talk some smack… (optional)"></textarea>
+      <textarea id="brag-caption" maxlength="280" rows="2" placeholder="Add a message (optional)"></textarea>
       <div class="brag-lobbies">${ls.map((l) => `<label class="radio"><input type="checkbox" value="${esc(l.id)}" ${posted[l.id] ? "disabled checked" : l.id === state.lobbyId ? "checked" : ""}/> <div><b>${esc(l.name)}</b>${posted[l.id] ? ' <span class="muted small">already posted</span>' : ""}</div></label>`).join("")}</div>
-      <button class="primary full" id="brag-go" type="button">Post it 🔥</button>`);
+      <button class="primary full" id="brag-go" type="button">Share</button>`);
     let done = false;
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
     sheetOnClose = () => finish(null);
@@ -897,8 +1093,8 @@ export function shareScan(scan, f, { paid, sold }) {
       closeSheet();
       if (Object.keys(out).length > Object.keys(posted).length) {
         xpPop(10 + (sold != null ? 25 : 0));
-        if ((f.rating ?? 0) >= 8) confetti(["🔥", "🤑", "👑"]);
-        app.toast("Posted to the crew 📣");
+        if ((f.rating ?? 0) >= 8) confetti();
+        app.toast("Shared with the crew");
         setTimeout(refreshMe, 400);
       }
       finish(out);
@@ -964,7 +1160,7 @@ async function renderBoard() {
   const { period, metric } = state.board;
   body.innerHTML = `
     <div class="chips">${[["week", "This week"], ["month", "This month"], ["year", "This year"]].map(([k, l]) => `<button class="chip ${period === k ? "active" : ""}" data-period="${k}" type="button">${l}</button>`).join("")}</div>
-    <div class="chips">${[["profit", "💰 Profit banked"], ["xp", "⭐ XP"], ["pulls", "🛒 Pulls"]].map(([k, l]) => `<button class="chip small ${metric === k ? "active" : ""}" data-metric="${k}" type="button">${l}</button>`).join("")}</div>
+    <div class="chips">${[["profit", "Profit banked"], ["xp", "XP"], ["pulls", "Pulls"]].map(([k, l]) => `<button class="chip small ${metric === k ? "active" : ""}" data-metric="${k}" type="button">${l}</button>`).join("")}</div>
     <div id="board"><p class="muted center-text">Loading…</p></div>`;
   body.querySelectorAll("[data-period]").forEach((b) => b.addEventListener("click", () => { state.board.period = b.dataset.period; renderBoard(); }));
   body.querySelectorAll("[data-metric]").forEach((b) => b.addEventListener("click", () => { state.board.metric = b.dataset.metric; renderBoard(); }));
@@ -979,28 +1175,28 @@ async function renderBoard() {
   const val = (m) => (metric === "profit" ? m.banked : metric === "xp" ? m.xp : m.pulls);
   const show = (m) => (metric === "profit" ? signedUsd(m.banked) : metric === "xp" ? `${m.xp} XP` : `${m.pulls}`);
   const rows = [...s.members].sort((a, b) => val(b) - val(a) || b.xp - a.xp || b.potential - a.potential);
-  const medals = ["🥇", "🥈", "🥉"];
+  const rankBadge = (i) => `<i class="rank-n r${i + 1}">${i + 1}</i>`;
   const meId = state.me.user.id;
   const podium = rows.slice(0, 3);
   const order = [1, 0, 2].filter((i) => podium[i]);
   const last = rows.length > 2 && val(rows[rows.length - 1]) < val(rows[0]) ? rows[rows.length - 1] : null;
   const chartsSection = () => `<section class="charts">
-      <h4>📊 Crew charts</h4>
+      <h4>Crew charts</h4>
       <div class="chart-card"><div class="chart-title">Buys per week <span class="muted small">last 8 weeks, whole crew</span></div><div id="chart-buys" class="chart-loading muted small">Loading…</div></div>
       <div class="chart-card"><div class="chart-title">Best flip rating <span class="muted small">${periodLabel(period)}</span></div>${hbars(rows, (m) => m.best_rating, (v) => `${v}/10`, 10)}</div>
       <div class="chart-card"><div class="chart-title">Profit potential on the shelf <span class="muted small">${periodLabel(period)}, unsold pulls</span></div>${hbars(rows, (m) => (m.potential > 0 ? m.potential : null), usd)}</div>
     </section>`;
   $("board").innerHTML = `
     <div class="podium">${order.map((i) => `<div class="pod p${i + 1} ${podium[i].user.id === meId ? "me" : ""}">
-      <div class="pod-medal">${medals[i]}</div>${heroBtn(podium[i].user, "lg")}
+      <div class="pod-medal">${rankBadge(i)}</div>${heroBtn(podium[i].user, "lg")}
       <div class="pod-name">${esc(podium[i].user.name)}</div><div class="pod-val">${show(podium[i])}</div><div class="pod-block">${i + 1}</div></div>`).join("")}</div>
     <div class="board-list">${rows.map((m, i) => `<div class="board-row ${m.user.id === meId ? "me" : ""}">
-      <span class="rank">${medals[i] || i + 1}</span>${heroBtn(m.user, "sm")}
+      <span class="rank">${rankBadge(i)}</span>${heroBtn(m.user, "sm")}
       <div class="board-who"><b>${esc(m.user.name)}</b><div class="muted small">${m.sales} sold · ${plural(m.pulls, "pull")}${m.potential > 0 ? ` · ~${usd(m.potential)} on the shelf` : ""}</div></div>
       <span class="board-val">${show(m)}</span></div>`).join("")}</div>
-    ${last ? `<p class="roast">🐌 <b>${esc(last.user.name)}</b> ${ROASTS[Math.floor(Date.now() / DAY) % ROASTS.length]}</p>` : ""}
+    ${last ? `<p class="roast">${icon("skull", "ic-inline")} <b>${esc(last.user.name)}</b> ${ROASTS[Math.floor(Date.now() / DAY) % ROASTS.length]}</p>` : ""}
     ${chartsSection()}
-    <p class="muted small center-text">Profit counts when you mark an item <b>Sold</b> in Inventory after bragging about it. Weeks start Monday.</p>`;
+    <p class="muted small center-text">Profit counts when you mark an item <b>Sold</b> in Inventory after sharing it. Weeks start Monday.</p>`;
   bindChartTips($("board"));
   drawBuysChart();
 }
@@ -1012,9 +1208,9 @@ const periodLabel = (p) => ({ week: "this week", month: "this month", year: "thi
 function hbars(rows, get, fmt, max) {
   const items = rows.map((m) => ({ m, v: get(m) })).sort((a, b) => (b.v ?? -1) - (a.v ?? -1));
   const top = max || Math.max(0, ...items.map((i) => i.v ?? 0));
-  if (!items.some((i) => i.v != null)) return `<p class="muted small">Nothing yet. Brag some pulls 📣</p>`;
+  if (!items.some((i) => i.v != null)) return `<p class="muted small">Nothing yet. Share some pulls.</p>`;
   return `<div class="hbars">${items.map(({ m, v }) => `<div class="hbar-row" data-tip="${esc(`${m.user.name}: ${v == null ? "no pulls" : fmt(v)}`)}">
-    <span class="hbar-name">${esc(m.user.avatar)} ${esc(m.user.name)}</span>
+    <span class="hbar-name">${esc(m.user.name)}</span>
     <span class="hbar-track">${v != null && top > 0 ? `<i style="width:${Math.max(2, (v / top) * 100)}%"></i>` : ""}</span>
     <span class="hbar-val">${v == null ? "—" : fmt(v)}</span></div>`).join("")}</div>`;
 }
@@ -1069,18 +1265,18 @@ function bindChartTips(root) {
 
 // ----- awards -----
 const AWARD_DEFS = [
-  ["👑", "Flip Royalty", "Most profit banked", (m) => m.banked, (m) => signedUsd(m.banked), (v) => v > 0],
-  ["🚀", "Moonshot", "Highest return on one pull", (m) => m.best_multiple || 0, (m) => fmtX(m.best_multiple), (v) => v >= 1],
-  ["🛒", "Bin Goblin", "Most pulls posted", (m) => m.pulls, (m) => plural(m.pulls, "pull"), (v) => v > 0],
-  ["🔥", "Hype Magnet", "Most reactions received", (m) => m.reactions, (m) => plural(m.reactions, "reaction"), (v) => v > 0],
-  ["🗣️", "Trash Talker", "Most comments", (m) => m.comments, (m) => plural(m.comments, "comment"), (v) => v > 0],
-  ["🤝", "Squad Leader", "Most hunts attended", (m) => m.meetups, (m) => plural(m.meetups, "hunt"), (v) => v > 0],
-  ["⭐", "XP Grinder", "Most XP earned", (m) => m.xp, (m) => `${m.xp} XP`, (v) => v > 0],
-  ["💀", "Biggest L", "Worst loss on a sale", (m) => (m.worst == null ? 0 : -m.worst), (m) => signedUsd(m.worst), (v) => v > 0],
+  ["crown", "Flip Royalty", "Most profit banked", (m) => m.banked, (m) => signedUsd(m.banked), (v) => v > 0],
+  ["rocket", "Moonshot", "Highest return on one pull", (m) => m.best_multiple || 0, (m) => fmtX(m.best_multiple), (v) => v >= 1],
+  ["cart", "Bin Goblin", "Most pulls posted", (m) => m.pulls, (m) => plural(m.pulls, "pull"), (v) => v > 0],
+  ["fire", "Hype Magnet", "Most reactions received", (m) => m.reactions, (m) => plural(m.reactions, "reaction"), (v) => v > 0],
+  ["chat", "Trash Talker", "Most comments", (m) => m.comments, (m) => plural(m.comments, "comment"), (v) => v > 0],
+  ["users", "Squad Leader", "Most hunts attended", (m) => m.meetups, (m) => plural(m.meetups, "hunt"), (v) => v > 0],
+  ["star", "XP Grinder", "Most XP earned", (m) => m.xp, (m) => `${m.xp} XP`, (v) => v > 0],
+  ["skull", "Biggest L", "Worst loss on a sale", (m) => (m.worst == null ? 0 : -m.worst), (m) => signedUsd(m.worst), (v) => v > 0],
 ];
 
 function pullFeature(p, label, extra) {
-  if (!p) return `<div class="card feature empty"><div class="feature-label">${label}</div><p class="muted small">Up for grabs. Go find something good 👀</p></div>`;
+  if (!p) return `<div class="card feature empty"><div class="feature-label">${label}</div><p class="muted small">Up for grabs. Go find something good.</p></div>`;
   return `<button class="card feature" data-open-post="${esc(p.id)}" type="button">
     <div class="feature-label">${label}</div>
     <div class="feature-row">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : ""}<div>
@@ -1113,13 +1309,13 @@ async function renderAwards() {
     const best = [...week.members].sort((a, b) => score(b) - score(a))[0];
     const won = best && ok(score(best));
     return `<div class="award ${won ? "won" : ""} ${won && best.user.id === state.me.user.id ? "mine" : ""}">
-      <div class="award-emoji">${emoji}</div><div class="award-title">${title}</div><div class="muted small">${desc}</div>
+      <div class="award-emoji">${icon(emoji)}</div><div class="award-title">${title}</div><div class="muted small">${desc}</div>
       ${won ? `<div class="award-winner">${heroBtn(best.user, "md")}<span>${esc(best.user.name)}</span></div><div class="award-val">${show(best)}</div>` : `<div class="muted small award-open">Up for grabs</div>`}
     </div>`;
   }).join("");
   $("awards").innerHTML = `
-    ${pullFeature(bp, `🏆 Best pull of the weekend <span class="muted small">${weekend.label}</span>`, bp ? `${signedUsd(bp.profit_usd)} ${bp.sold_usd != null ? "banked" : "potential"}` : "")}
-    ${pullFeature(fav, "❤️ Crowd favorite", fav ? plural(fav.reaction_count, "reaction") : "")}
+    ${pullFeature(bp, `Best pull of the weekend <span class="muted small">${weekend.label}</span>`, bp ? `${signedUsd(bp.profit_usd)} ${bp.sold_usd != null ? "banked" : "potential"}` : "")}
+    ${pullFeature(fav, "Crowd favorite", fav ? plural(fav.reaction_count, "reaction") : "")}
     <h4>${off ? "Last week's" : "This week's"} trophies</h4>
     <div class="awards-grid">${cards}</div>`;
   bindPostCards($("awards"));
@@ -1138,10 +1334,11 @@ async function renderMeetups() {
     bindLobbyForms(root);
     return;
   }
-  root.innerHTML = `${lobbyBar("meetups")}
-    <button class="primary full" data-act="new-meetup" type="button">📍 Plan a hunt</button>
-    <div id="meetup-list" class="post-list"><p class="muted center-text">Loading…</p></div>`;
-  bindLobbyForms(root);
+  root.innerHTML = `<div class="crew-top">${channelHead()}</div>
+    <div class="events-head"><div><b>Hunts</b><span class="muted small">Bin drops, garage sale crawls and thrift runs</span></div>
+      <button class="primary small" data-act="new-meetup" type="button">${icon("plus")} Create event</button></div>
+    <div id="meetup-list" class="event-list"><p class="muted center-text">Loading…</p></div>`;
+  bindChannelHead(root);
   root.querySelector('[data-act="new-meetup"]').addEventListener("click", openMeetupForm);
   let meetups;
   try {
@@ -1166,28 +1363,28 @@ function drawMeetups() {
   if (!list) return;
   const ms = state.meetups || [];
   if (!ms.length) {
-    list.innerHTML = `<div class="card empty-crew"><div class="big-emoji">🗺️</div><p class="muted">No hunts planned. Saturday bin drop? Garage sale crawl? Plan one and rally the crew.</p></div>`;
+    list.innerHTML = `<div class="chat-welcome"><div class="welcome-icon">${icon("calendar")}</div><p class="muted">No hunts planned. Saturday bin drop? Garage sale crawl? Plan one and rally the crew.</p></div>`;
     return;
   }
   const meId = state.me.user.id;
   list.innerHTML = ms.map((m) => {
-    const [, emoji, label] = MEETUP_KINDS.find(([k]) => k === m.kind) || MEETUP_KINDS[4];
+    const [, kindIcon, label] = MEETUP_KINDS.find(([k]) => k === m.kind) || MEETUP_KINDS[4];
     const mine = (m.rsvps || []).find((r) => r.id === meId)?.status;
     const going = (m.rsvps || []).filter((r) => r.status === "going");
     const maybe = (m.rsvps || []).filter((r) => r.status === "maybe");
     const past = m.starts_at < Date.now() - 3 * 3600000;
-    return `<article class="card meetup ${past ? "past" : ""}">
-      <div class="meetup-head"><span class="meetup-emoji">${emoji}</span><div><div class="muted small">${esc(label)}</div><h3>${esc(m.title)}</h3></div></div>
-      <div class="meetup-when">🕗 ${when(m.starts_at)}</div>
-      ${m.place ? `<div>📍 <a href="https://maps.google.com/?q=${encodeURIComponent(m.place)}" target="_blank" rel="noopener">${esc(m.place)}</a></div>` : ""}
-      ${m.notes ? `<p class="post-caption">${esc(m.notes)}</p>` : ""}
-      <div class="muted small planned-by">Planned by ${heroBtn(postUser(m), "sm")} ${esc(m.user_name)}</div>
+    const live = !past && m.starts_at < Date.now();
+    return `<article class="event ${past ? "past" : ""}">
+      <div class="event-when ${live ? "live" : ""}">${icon("calendar", "ic-inline")} ${when(m.starts_at)}</div>
+      <div class="event-title"><span class="event-kind">${icon(kindIcon)}</span><div><h3>${esc(m.title)}</h3><div class="muted small">${esc(label)} · by ${esc(m.user_name)}</div></div></div>
+      ${m.place ? `<a class="event-place" href="https://maps.google.com/?q=${encodeURIComponent(m.place)}" target="_blank" rel="noopener">${icon("pin", "ic-inline")} ${esc(m.place)}</a>` : ""}
+      ${m.notes ? `<p class="event-notes">${esc(m.notes)}</p>` : ""}
       <div class="going">${going.map((r) => heroBtn(r, "sm")).join("")}<span class="muted small">${going.length} going${maybe.length ? ` · ${maybe.length} maybe` : ""}</span></div>
-      <div class="rsvp">${[["going", "✅ I'm in"], ["maybe", "🤔 Maybe"], ["no", "❌ Can't"]].map(([s, l]) => `<button class="chip small ${mine === s ? "active" : ""}" data-rsvp="${s}" data-m="${esc(m.id)}" type="button">${l}</button>`).join("")}</div>
-      <div class="meetup-actions">
-        <button class="secondary small" data-mchat="${esc(m.id)}" type="button">💬 Chat${m.comment_count ? ` (${m.comment_count})` : ""}</button>
-        <button class="secondary small" data-ics="${esc(m.id)}" type="button">📅 Add to calendar</button>
-        ${m.user_id === meId ? `<button class="ghost small danger-text" data-mdel="${esc(m.id)}" type="button">Cancel</button>` : ""}
+      <div class="rsvp">${[["going", "Going"], ["maybe", "Maybe"], ["no", "Can't go"]].map(([s, l]) => `<button class="rsvp-btn ${mine === s ? "active" : ""} rs-${s}" data-rsvp="${s}" data-m="${esc(m.id)}" type="button">${mine === s ? icon("check", "ic-inline") : ""}${l}</button>`).join("")}</div>
+      <div class="event-actions">
+        <button class="icon-text" data-mchat="${esc(m.id)}" type="button">${icon("thread")} Chat${m.comment_count ? ` · ${m.comment_count}` : ""}</button>
+        <button class="icon-text" data-ics="${esc(m.id)}" type="button">${icon("calendar")} Add to calendar</button>
+        ${m.user_id === meId ? `<button class="icon-text danger-text" data-mdel="${esc(m.id)}" type="button">${icon("trash")} Cancel</button>` : ""}
       </div>
     </article>`;
   }).join("");
@@ -1230,14 +1427,14 @@ function nextSaturday8() {
 const localInput = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
 function openMeetupForm() {
-  openSheet(`<h3>📍 Plan a hunt</h3>
-    <div class="chips kind-chips">${MEETUP_KINDS.map(([k, e, l], i) => `<button class="chip small ${i === 0 ? "active" : ""}" data-kind="${k}" data-label="${esc(l)}" type="button">${e} ${esc(l)}</button>`).join("")}</div>
+  openSheet(`<h3>Plan a hunt</h3>
+    <div class="chips kind-chips">${MEETUP_KINDS.map(([k, e, l], i) => `<button class="chip small ${i === 0 ? "active" : ""}" data-kind="${k}" data-label="${esc(l)}" type="button">${icon(e, "ic-inline")} ${esc(l)}</button>`).join("")}</div>
     <form id="meetup-form">
       <label class="field"><span>What</span><input name="title" maxlength="80" value="Saturday bin store opening" required /></label>
       <label class="field"><span>When</span><input name="when" type="datetime-local" value="${localInput(nextSaturday8())}" required /></label>
       <label class="field"><span>Where</span><input name="place" maxlength="160" placeholder="Store name or address" /></label>
       <label class="field"><span>Notes</span><textarea name="notes" maxlength="600" rows="2" placeholder="Line up early, bring cash, $10 day…"></textarea></label>
-      <button class="primary full" type="submit">Rally the crew 📣</button>
+      <button class="primary full" type="submit">Create event</button>
     </form>`);
   let kind = "binstore";
   const form = $("meetup-form");
@@ -1258,7 +1455,7 @@ function openMeetupForm() {
         body: { title: form.title.value, kind, starts_at: startsAt, place: form.place.value, notes: form.notes.value },
       });
       closeSheet();
-      confetti(["🗺️", "🚗", "🛒"]);
+      confetti();
       renderMeetups();
     } catch (err) {
       app.toast(err.message);
@@ -1279,8 +1476,8 @@ async function openMeetupChat(id) {
   const draw = () => {
     $("sheet-body").innerHTML = `<div class="post-detail"><h3>${esc(m.title)}</h3><div class="muted small">${when(m.starts_at)}</div>
       <div class="comments">${commentList(comments)}</div>
-      <div class="trash-chips">${["On my way 🚗", "Saving you a spot 🙋", "Running late 😬", "Who's bringing coffee? ☕", "Line is huge 😱"].map((t) => `<button class="chip small" data-trash="${esc(t)}" type="button">${esc(t)}</button>`).join("")}</div>
-      <form class="inline-form" data-form="comment"><input name="body" maxlength="500" placeholder="Plan it out…" autocomplete="off" required /><button class="primary" type="submit">Send</button></form></div>`;
+      <div class="trash-chips">${["On my way", "Saving you a spot", "Running late", "Who's bringing coffee?", "Line is huge"].map((t) => `<button class="chip small" data-trash="${esc(t)}" type="button">${esc(t)}</button>`).join("")}</div>
+      <form class="composer in-sheet" data-form="comment" autocomplete="off"><input name="body" maxlength="500" placeholder="Plan it out" required /><button class="composer-send" type="submit" aria-label="Send">${icon("send")}</button></form></div>`;
     bindComments($("sheet-body"), `meetups/${id}`, comments, () => {
       m.comment_count = comments.length;
       draw();
@@ -1332,7 +1529,7 @@ function renderProfile() {
       <div class="stat"><b>${stats.reactions}</b><span>Reactions got</span></div>
     </div>
     <div class="profile-actions">
-      <button class="primary" data-act="armory" type="button">⚔️ Armory</button>
+      <button class="primary" data-act="armory" type="button">${icon("sword")} Armory</button>
     </div>
     <details class="rating-why"><summary>How to earn XP</summary>
       <p class="small">Brag a pull +10 · post a find +5 · mark a bragged item sold +25 and +1 per $1 profit · each reaction you get +2 · each comment +1 · each hunt you show up to +15</p></details>
@@ -1343,7 +1540,7 @@ function renderProfile() {
   $("profile-name").addEventListener("change", async (e) => {
     try {
       await api("me", { method: "PATCH", body: { name: e.target.value } });
-      app.toast("Name saved ✓");
+      app.toast("Name saved");
       refreshMe();
     } catch (err) {
       app.toast(err.message);

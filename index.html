@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#1e1f22" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="BinFlip" />
@@ -15,10 +15,10 @@
   <body>
     <header class="topbar">
       <div class="topbar-inner">
-        <div class="brand"><span class="logo">♻️</span> BinFlip</div>
+        <div class="brand"><span class="logo"><i data-icon="logo"></i></span><span id="view-title">Scan n' Sell</span></div>
         <div class="topbar-right">
           <button id="me-chip" class="me-chip" type="button" aria-label="Your profile" hidden></button>
-          <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings">⚙️</button>
+          <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings"><i data-icon="settings"></i></button>
         </div>
       </div>
     </header>
@@ -34,17 +34,17 @@
         <div class="camera-zone">
           <label class="camera-btn" aria-label="Take photo and scan">
             <input id="camera-input" type="file" accept="image/*" capture="environment" hidden />
-            <span class="camera-icon">📷</span>
+            <i data-icon="camera" class="camera-icon"></i>
             <span class="camera-label">Tap to scan</span>
           </label>
           <div class="small-btns">
-            <button type="button" id="live-btn" class="upload-btn">▥ Scan barcodes</button>
+            <button type="button" id="live-btn" class="upload-btn"><i data-icon="barcode"></i>Scan barcodes</button>
             <label class="upload-btn">
               <input id="upload-input" type="file" accept="image/*" multiple hidden />
-              ⬆ Upload photos
+              <i data-icon="upload"></i>Upload photos
             </label>
           </div>
-          <p class="muted small center-text">Snap and keep moving. Results pop in below while you scan the next item.</p>
+          <p class="muted small center-text">Snap and keep moving. Results show up below while you scan the next item.</p>
         </div>
 
         <div id="scan-feed" class="feed"></div>
@@ -53,7 +53,7 @@
       <!-- HISTORY -->
       <section id="view-history" class="view">
         <div class="history-head">
-          <input id="history-search" type="search" placeholder="Search history…" />
+          <input id="history-search" type="search" placeholder="Search history" />
           <button id="export-btn" class="secondary small" type="button">Export CSV</button>
         </div>
         <div id="history-list" class="history-list"></div>
@@ -63,7 +63,7 @@
       <section id="view-inventory" class="view">
         <div id="pick-banner" class="pick-banner" hidden></div>
         <div id="inv-stats" class="stats"></div>
-        <button id="inv-add-btn" class="primary full" type="button">➕ Add from history</button>
+        <button id="inv-add-btn" class="primary full" type="button"><i data-icon="plus"></i>Add from history</button>
         <div id="inv-filters" class="chips">
           <button data-filter="all" class="chip active" type="button">All</button>
           <button data-filter="bought" class="chip" type="button">In stock</button>
@@ -73,75 +73,92 @@
         <div id="inv-list" class="history-list"></div>
       </section>
 
-      <!-- CREW: feed, leaderboard, awards -->
+      <!-- CREW: chat channel, pinned leaderboard -->
       <section id="view-crew" class="view"></section>
 
       <!-- MEETUPS -->
       <section id="view-meetups" class="view"></section>
 
-      <!-- SETTINGS -->
+      <!-- SETTINGS (Discord-style: a list of sections, each opens its own page) -->
       <section id="view-settings" class="view">
-        <h2>Your profile</h2>
-        <div id="profile" class="card profile"></div>
-        <h2>Settings</h2>
-        <div class="field">
-          <span>AI engine</span>
+        <div class="set-home" id="set-home">
+          <div class="set-group-title">User settings</div>
+          <div class="set-group">
+            <button class="set-row" data-page="account" type="button"><i data-icon="user"></i><span>My Account</span><i data-icon="chevronRight" class="chev"></i></button>
+            <button class="set-row" data-page="character" type="button"><i data-icon="sword"></i><span>Character &amp; Armory</span><i data-icon="chevronRight" class="chev"></i></button>
+          </div>
+          <div class="set-group-title">App settings</div>
+          <div class="set-group">
+            <button class="set-row" data-page="ai" type="button"><i data-icon="sparkle"></i><span>AI &amp; Pricing</span><span class="set-value" id="set-ai-value"></span><i data-icon="chevronRight" class="chev"></i></button>
+            <button class="set-row" data-page="region" type="button"><i data-icon="globe"></i><span>Region &amp; Currency</span><span class="set-value" id="set-region-value"></span><i data-icon="chevronRight" class="chev"></i></button>
+            <button class="set-row" data-page="market" type="button"><i data-icon="chart"></i><span>Market Data</span><i data-icon="chevronRight" class="chev"></i></button>
+            <button class="set-row" data-page="data" type="button"><i data-icon="database"></i><span>Data &amp; Storage</span><i data-icon="chevronRight" class="chev"></i></button>
+          </div>
+          <p class="muted small set-foot">BinFlip. Prices are estimates: always spot-check sold listings before buying big.</p>
+        </div>
+
+        <div class="set-page" data-page="account" hidden>
+          <div id="profile" class="profile"></div>
+        </div>
+
+        <div class="set-page" data-page="ai" hidden>
+          <div class="set-group-title">AI engine</div>
+          <label class="radio"><input type="radio" name="engine" value="gemini" />
+            <div><b>Gemini <span class="badge">Free</span> <span class="badge blurple">Recommended</span></b><div class="muted small">Google's AI looks at the photo, then searches Google live for real eBay sold prices, local Facebook Marketplace listings near your area, and retail prices, in your currency.</div></div></label>
           <label class="radio"><input type="radio" name="engine" value="cloudflare" />
-            <div><b>Cloudflare AI — free</b><div class="muted small">Identifies the item and estimates prices from the AI's knowledge. No key needed.</div></div></label>
+            <div><b>Cloudflare AI <span class="badge">Free</span></b><div class="muted small">Identifies the item and estimates prices from the AI's own knowledge. No live search. Used automatically if Gemini is unavailable.</div></div></label>
           <label class="radio"><input type="radio" name="engine" value="claude" />
-            <div><b>Claude — live prices</b><div class="muted small">Searches eBay sold listings, FB Marketplace and retailers in real time. Needs an Anthropic API key (a few cents per scan).</div></div></label>
-        </div>
-        <div id="claude-fields">
+            <div><b>Claude <span class="badge grey">Your key</span></b><div class="muted small">Searches eBay sold listings, FB Marketplace and retailers in real time. Needs an Anthropic API key (a few cents per scan).</div></div></label>
+          <div id="claude-fields">
+            <label class="field">
+              <span>Anthropic API key</span>
+              <input id="key-input" type="password" autocomplete="off" placeholder="sk-ant-..." />
+            </label>
+            <p class="muted small">Stored only on this device and sent only to api.anthropic.com.</p>
+          </div>
+          <div class="set-group-title">Your area</div>
           <label class="field">
-            <span>Anthropic API key</span>
-            <input id="key-input" type="password" autocomplete="off" placeholder="sk-ant-…" />
+            <span>City or region, used to find local Facebook Marketplace prices</span>
+            <input id="location-input" type="text" placeholder="e.g. Columbus, OH" />
           </label>
-          <p class="muted small">
-            Stored only on this device (browser local storage) and sent only to api.anthropic.com.
-            Get a key at console.anthropic.com → API keys.
-          </p>
+          <p class="muted small">The more specific, the better: Gemini compares local listings near you with eBay sold prices.</p>
         </div>
-        <label class="field">
-          <span>Currency</span>
-          <select id="currency-select"></select>
-        </label>
-        <p class="muted small">
-          All prices (MSRP, eBay, Facebook Marketplace, profit) are shown in this currency. Prices found in
-          other currencies are converted at today's exchange rate so they compare correctly.
-        </p>
-        <label class="field">
-          <span>Your area (for local Facebook Marketplace prices)</span>
-          <input id="location-input" type="text" placeholder="e.g. Columbus, OH" />
-        </label>
-        <div class="field">
-          <span>Market data</span>
+
+        <div class="set-page" data-page="region" hidden>
+          <div class="set-group-title">Currency</div>
+          <label class="field">
+            <span>Show all prices in</span>
+            <select id="currency-select"></select>
+          </label>
+          <p class="muted small">MSRP, eBay, Facebook Marketplace and profit are all shown in this currency. Prices found in other currencies are converted at today's exchange rate so they compare correctly.</p>
+        </div>
+
+        <div class="set-page" data-page="market" hidden>
+          <div class="set-group-title">Market data</div>
           <div id="market-status" class="market-status"></div>
         </div>
-        <button id="save-settings" class="primary" type="button">Save</button>
-        <div id="settings-saved" class="muted small" hidden>Saved ✓</div>
 
-        <hr />
-        <p class="muted small">
-          Prices are AI estimates. The Claude engine checks live listings; the free Cloudflare engine uses
-          the AI's own knowledge. Always spot-check eBay sold listings before buying big.
-        </p>
-        <button id="clear-history" class="danger" type="button">Delete all history (keeps inventory)</button>
+        <div class="set-page" data-page="data" hidden>
+          <div class="set-group-title">Your scans</div>
+          <p class="muted small">Scans, history and inventory are stored on this phone only. Only what you post goes to your crew.</p>
+          <button id="clear-history" class="danger full" type="button">Delete all history (keeps inventory)</button>
+        </div>
       </section>
     </main>
 
     <nav class="tabbar">
-      <button data-view="history" class="tab">🗂️<span>History</span></button>
-      <button data-view="inventory" class="tab">📦<span>Inventory</span></button>
-      <button data-view="scan" class="tab tab-scan active"><span class="scan-circle">📷</span><span>Scan n' Sell</span></button>
-      <button data-view="crew" class="tab">🏆<span>Crew</span></button>
-      <button data-view="meetups" class="tab">📍<span>Hunts</span></button>
+      <button data-view="history" class="tab"><i data-icon="history"></i><span>History</span></button>
+      <button data-view="inventory" class="tab"><i data-icon="box"></i><span>Inventory</span></button>
+      <button data-view="scan" class="tab tab-scan active"><span class="scan-circle"><i data-icon="camera"></i></span><span>Scan n' Sell</span></button>
+      <button data-view="crew" class="tab"><i data-icon="chat"></i><span>Crew</span></button>
+      <button data-view="meetups" class="tab"><i data-icon="pin"></i><span>Hunts</span></button>
     </nav>
 
     <div id="live" class="live" hidden>
       <video id="live-video" playsinline muted autoplay></video>
       <div class="live-guide"><div class="live-line"></div></div>
       <div class="live-top">
-        <button type="button" id="live-torch" class="live-pill" hidden>🔦 Light</button>
+        <button type="button" id="live-torch" class="live-pill" hidden><i data-icon="light"></i>Light</button>
         <span id="live-count" class="live-pill">0 scanned</span>
       </div>
       <div class="live-bottom">
@@ -152,16 +169,16 @@
 
     <div id="sheet" class="modal sheet" hidden>
       <div class="modal-card">
-        <button id="sheet-close" class="modal-close" type="button" aria-label="Close">✕</button>
+        <button id="sheet-close" class="modal-close" type="button" aria-label="Close"><i data-icon="x"></i></button>
         <div id="sheet-body"></div>
       </div>
     </div>
 
     <div id="auth" class="auth">
       <div class="auth-card">
-        <div class="auth-logo">♻️</div>
-        <h1>BinFlip</h1>
-        <p class="auth-tag">Scan bins. Flip finds. Roast your friends.</p>
+        <div class="auth-logo"><i data-icon="logo"></i></div>
+        <h1>Welcome to BinFlip</h1>
+        <p class="auth-tag">Scan bins. Flip finds. Talk trash with your crew.</p>
         <div class="seg">
           <button type="button" data-mode="login" class="active">Sign in</button>
           <button type="button" data-mode="signup">Create account</button>
@@ -169,12 +186,12 @@
         <form id="auth-form">
           <label class="field"><span>Email or phone number</span>
             <input id="auth-ident" type="text" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="you@email.com or 555 123 4567" required /></label>
-          <label class="field" id="auth-name-row" hidden><span>Name your friends will see</span>
+          <label class="field" id="auth-name-row" hidden><span>Display name</span>
             <input id="auth-name" type="text" maxlength="24" autocomplete="nickname" placeholder="e.g. BinKing" /></label>
           <label class="field"><span>Password</span>
             <input id="auth-password" type="password" autocomplete="current-password" minlength="8" placeholder="8+ characters" required /></label>
           <label class="field" id="auth-invite-row" hidden><span>Invite code</span>
-            <input id="auth-invite" type="text" autocomplete="off" placeholder="ask whoever runs this app" /></label>
+            <input id="auth-invite" type="text" autocomplete="off" placeholder="Ask whoever runs this app" /></label>
           <p id="auth-error" class="auth-error" hidden></p>
           <button id="auth-submit" class="primary full" type="submit">Sign in</button>
         </form>
@@ -183,7 +200,7 @@
 
     <div id="modal" class="modal" hidden>
       <div class="modal-card">
-        <button id="modal-close" class="modal-close" type="button" aria-label="Close">✕</button>
+        <button id="modal-close" class="modal-close" type="button" aria-label="Close"><i data-icon="x"></i></button>
         <div id="modal-body"></div>
       </div>
     </div>

@@ -171,6 +171,7 @@ async function lifetime(env, userId) {
     q(
       `SELECT COUNT(DISTINCT CASE WHEN kind='pull' THEN COALESCE(scan_id, id) END) AS pulls,
               SUM(kind='photo') AS photos,
+              SUM(kind='text') AS texts,
               COUNT(DISTINCT CASE WHEN sold_usd IS NOT NULL THEN COALESCE(scan_id, id) END) AS sales,
               SUM(CASE WHEN sold_usd IS NOT NULL THEN sold_usd - COALESCE(paid_usd, 0) END) AS banked
        FROM posts WHERE user_id = ?`,
@@ -186,7 +187,7 @@ async function lifetime(env, userId) {
     sales: p.sales || 0,
     banked: p.banked || 0,
     reactions: r.n || 0,
-    comments: c.n || 0,
+    comments: (c.n || 0) + (p.texts || 0), // a chat message earns what a comment does
     meetups: m.n || 0,
   };
   return { ...s, xp: xpFrom(s) };
@@ -323,9 +324,13 @@ async function feed(url, lobbyId, user, env) {
 async function createPost(req, lobbyId, user, env) {
   await requireMember(env, lobbyId, user.id);
   const b = await req.json();
-  const kind = b.kind === "pull" ? "pull" : "photo";
-  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE user_id = ? AND created_at > ?").bind(user.id, now() - 3600000).first();
-  if (recent.n >= 60) fail(429, "Slow down! Max 60 posts an hour.");
+  const kind = ["pull", "photo", "text"].includes(b.kind) ? b.kind : "photo";
+  // Chat messages and finds have separate hourly limits.
+  const recent = await env.DB.prepare(`SELECT COUNT(*) AS n FROM posts WHERE user_id = ? AND created_at > ? AND kind ${kind === "text" ? "=" : "<>"} 'text'`)
+    .bind(user.id, now() - 3600000)
+    .first();
+  if (kind === "text" && recent.n >= 120) fail(429, "Slow down! Max 120 messages an hour.");
+  if (kind !== "text" && recent.n >= 60) fail(429, "Slow down! Max 60 posts an hour.");
   const scanId = b.scan_id ? clean(b.scan_id, 64) : null;
   if (scanId) {
     const dup = await env.DB.prepare("SELECT id FROM posts WHERE lobby_id = ? AND user_id = ? AND scan_id = ?").bind(lobbyId, user.id, scanId).first();
@@ -350,6 +355,10 @@ async function createPost(req, lobbyId, user, env) {
     created_at: now(),
   };
   if (kind === "photo" && !post.image) fail(400, "Add a photo.");
+  if (kind === "text") {
+    if (!post.caption) fail(400, "Type a message.");
+    Object.assign(post, { scan_id: null, item_name: null, thumb: null, image: null, paid_usd: null, value_usd: null, sold_usd: null, sold_at: null, rating: null, multiple: null });
+  }
   const cols = Object.keys(post);
   await env.DB.prepare(`INSERT INTO posts (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`)
     .bind(...cols.map((c) => post[c]))
@@ -383,6 +392,7 @@ async function updatePost(req, postId, user, env) {
   if ("caption" in b) {
     sets.push("caption = ?");
     vals.push(clean(b.caption, 280) || null);
+    if (p.kind === "text" && !clean(b.caption, 280)) fail(400, "A message can't be empty.");
     edited = true;
   }
   if ("item_name" in b && p.kind === "pull") {
@@ -509,12 +519,12 @@ async function stats(url, lobbyId, user, env) {
     const profits = sold.map((p) => p.sold_usd - (p.paid_usd || 0));
     const s = {
       pulls: pulls.length,
-      photos: created.length - pulls.length,
+      photos: created.filter((p) => p.kind === "photo").length,
       sales: sold.length,
       banked: profits.reduce((a, b) => a + b, 0),
       potential: pulls.filter((p) => p.sold_usd == null && p.value_usd != null).reduce((a, p) => a + p.value_usd - (p.paid_usd || 0), 0),
       reactions: reactions.filter((r) => r.owner === m.id && r.reactor !== m.id).length,
-      comments: comments.filter((c) => c.user_id === m.id).length,
+      comments: comments.filter((c) => c.user_id === m.id).length + created.filter((p) => p.kind === "text").length,
       meetups: rsvps.filter((r) => r.user_id === m.id).length,
       best_multiple: Math.max(0, ...pulls.map((p) => p.multiple || 0)) || null,
       best_rating: pulls.some((p) => p.rating != null) ? Math.max(...pulls.filter((p) => p.rating != null).map((p) => p.rating)) : null,

@@ -3,6 +3,7 @@ import { onRequestPost as analyze } from "./analyze.js";
 import { handleRates } from "./rates.js";
 import { handleUpc, handleMarket } from "./market.js";
 import { handleSocial, currentUser, SOCIAL_ROUTES } from "./social.js";
+import { handleGemini } from "./gemini.js";
 
 const json = (data, status) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -23,6 +24,11 @@ export default {
       if (request.method !== "POST") return json({ error: "Use POST." }, 405);
       if (!(await allowed(request, env))) return json({ error: "Please sign in again." }, 401);
       return analyze({ request, env, ctx });
+    }
+    if (url.pathname === "/api/gemini") {
+      if (request.method !== "POST") return json({ error: "Use POST." }, 405);
+      if (!(await allowed(request, env))) return json({ error: "Please sign in again." }, 401);
+      return handleGemini(request, env);
     }
     if (url.pathname === "/api/upc" || url.pathname === "/api/market") {
       if (!url.searchParams.has("status") && !(await allowed(request, env))) return json({ error: "Please sign in again." }, 401);
