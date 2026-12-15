@@ -18,7 +18,7 @@ const prompt = ({ currency, location, paid, notes }) => `You are an expert resel
    - eBay SOLD / completed listings (not asking prices) for the same item in similar condition.
    - Facebook Marketplace, Craigslist, OfferUp, Kijiji or other local listings${location ? ` in or near ${location}` : ""}. Local prices matter most for Facebook Marketplace.
    Prefer listings from ${location ? `${location} and its country` : "the user's country"}. Ignore "for parts", lots and bundles.
-3. Report EVERY price in ${currency}. Convert from other currencies at today's rate if needed, and say so in the notes.
+3. Report EVERY price in ${currency}, including any prices you mention in the notes. Convert from other currencies at today's rate if needed; never quote prices in another currency.
 4. Flip rating (the app recalculates it with this exact formula): return multiple = best payout ÷ bin price, where payout = the better of eBay sold price after ~13.6% fees and the Facebook Marketplace price. Loss (under 1×) = 0; 1× = 1; 1.5× = 3; 2× = 5; 5× = 8; 10× or more = 10. max_buy_price = payout ÷ 2.
 
 Bin price the user would pay: ${paid != null ? `${paid} ${currency}` : "not given"}.

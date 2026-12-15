@@ -552,28 +552,12 @@ function itemRow(s, { mode = "scan" } = {}) {
 }
 
 // ---------- full result (modal) ----------
-function profitRows(scan) {
-  const r = scan.result;
-  const paid = sv(scan, "paid");
-  if (paid == null) return "";
-  const rows = [];
-  const flip = flipOf(scan);
-  if (flip.ebayNet != null) {
-    const net = flip.ebayNet - paid;
-    rows.push(`<div class="profit ${net >= 0 ? "pos" : "neg"}"><span>eBay profit (after ~13.6% fees, before shipping${flip.usedLive ? ", from live listings" : ""})</span><b>${money(net)}</b></div>`);
-  }
-  if (flip.fbNet != null) {
-    const net = flip.fbNet - paid;
-    rows.push(`<div class="profit ${net >= 0 ? "pos" : "neg"}"><span>FB Marketplace profit (local, no fees)</span><b>${money(net)}</b></div>`);
-  }
-  return rows.join("");
-}
 function fxNote(r) {
   const from = r.currency || "USD";
   if (from === cur()) return "";
   const info = ratesInfo();
-  if (toCur(1, from) == null) return `<p class="estimate-note">Couldn't load exchange rates, so prices are shown in ${esc(from)}. They'll convert to ${esc(cur())} once you're online.</p>`;
-  return `<p class="muted small">Prices converted from ${esc(from)} to ${esc(cur())}${info?.date ? ` at the ${esc(info.date)} exchange rate` : ""}.</p>`;
+  if (toCur(1, from) == null) return `<p class="estimate-note">Exchange rates haven't loaded yet. Prices will switch to ${esc(cur())} once you're online.</p>`;
+  return `<p class="muted small">Converted to ${esc(cur())}${info?.date ? ` at the ${esc(info.date)} rate` : ""}.</p>`;
 }
 // Real market data next to the AI's estimate: barcode store prices and live eBay listings.
 const CONDITION_LABEL = { new: "New", open_box: "Open box", refurbished: "Refurbished", used: "Used" };
@@ -602,9 +586,9 @@ function marketSection(r) {
       })
       .join("");
     parts.push(`<div class="mkt-block">
-      <div class="mkt-title">${icon("chart")} eBay listed now <span class="muted small">(live, ${esc(m.marketplace)}${m.matched_by === "barcode" ? ", exact barcode match" : ""})</span></div>
+      <div class="mkt-title">${icon("chart")} eBay listed now <span class="muted small">${m.matched_by === "barcode" ? "exact barcode match" : "similar items"}</span></div>
       ${rows}
-      <div class="muted small">Asking prices (median) — items usually sell for somewhat less. <a href="${esc(m.url)}" target="_blank" rel="noopener">See listings ${icon("external", "ic-inline")}</a></div>
+      <div class="muted small">Asking prices: items usually sell for a bit less. <a href="${esc(m.url)}" target="_blank" rel="noopener">See listings ${icon("external", "ic-inline")}</a></div>
       ${marketCheck(r)}
     </div>`);
   }
@@ -651,12 +635,6 @@ function ratingExplainer(f) {
 
 const range = (r, lo, hi) => (r[lo] == null && r[hi] == null ? "" : `<div class="range">${R(r, lo)} – ${R(r, hi)}</div>`);
 
-function engineNote(r) {
-  if (r.engine_note) return `<p class="estimate-note">${esc(r.engine_note)}</p>`;
-  if (r.engine !== "gemini") return "";
-  const n = r.searches?.length || 0;
-  return `<p class="muted small engine-line">${icon("globe", "ic-inline")} Priced by Gemini with a live Google search${settings.location ? ` near ${esc(settings.location)}` : ""}${n ? ` (${n} search${n === 1 ? "" : "es"})` : ""}.</p>`;
-}
 
 function renderResult(scan, ctx = "history") {
   const r = scan.result;
@@ -666,84 +644,107 @@ function renderResult(scan, ctx = "history") {
   const q = encodeURIComponent(r.ebay_search_query || r.item_name);
   const conf = Math.round((Number(r.identification_confidence) || 0) * 100);
   const inv = inInventory(scan);
+  const paid = sv(scan, "paid");
+  const stat = (label, value, tone = "") => `<div class="r-stat"><span>${label}</span><b class="${tone}">${value}</b></div>`;
+  const profitStat = (label, net) => (net == null || paid == null ? "" : stat(label, money(net - paid), net - paid >= 0 ? "pos" : "neg"));
+  const price = (label, f, lo, hi) => `<div class="r-price"><span>${label}</span><b>${R(r, f)}</b>${r[lo] != null || r[hi] != null ? `<small>${R(r, lo)} – ${R(r, hi)}</small>` : ""}</div>`;
+  const list = (title, items) => (items?.length ? `<h4>${title}</h4><ul class="r-list">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
+  const notes = [["MSRP", r.msrp_source], ["eBay", r.ebay_note], ["Facebook", r.fb_note]].filter(([, n]) => n);
 
   return `
   <article class="card result">
     <img class="modal-photo" src="${scan.photo || scan.thumb}" alt="">
     <div class="result-head">
-      <div class="gauge ${cls}">
-        <div class="gauge-num">${fmtRating(rating)}</div>
-        <div class="gauge-sub">/10</div>
-      </div>
+      <div class="gauge ${cls}"><div class="gauge-num">${fmtRating(rating)}</div><div class="gauge-sub">/10</div></div>
       <div class="result-title">
         <div class="verdict ${cls}">${esc(flip.verdict)}${flip.multiple != null ? ` · ${fmtMultiple(flip.multiple)} your cost` : ""}</div>
         <h3>${esc(r.item_name)}</h3>
-        <div class="muted small">${esc([r.brand, r.model, r.category].filter(Boolean).join(" · "))}</div>
-        <div class="muted small">ID confidence ${conf}% · ${esc(r.condition_assumed || "")}</div>
+        <div class="muted small">${esc([r.brand, r.model].filter(Boolean).join(" · "))}</div>
       </div>
     </div>
 
-    <div class="prices">
-      <div class="price-box"><div class="label">MSRP</div><div class="value">${R(r, "msrp")}</div><div class="note">${esc(r.msrp_source || "")}</div></div>
-      <div class="price-box"><div class="label">eBay sold avg</div><div class="value">${R(r, "ebay_avg_sold")}</div>${range(r, "ebay_low", "ebay_high")}<div class="note">${esc(r.ebay_note || "")}</div></div>
-      <div class="price-box"><div class="label">FB Marketplace avg</div><div class="value">${R(r, "fb_avg_price")}</div>${range(r, "fb_low", "fb_high")}<div class="note">${esc(r.fb_note || "")}</div></div>
+    <div class="r-cur">Prices in ${esc(cur())}</div>
+    <div class="r-prices">
+      ${price("MSRP", "msrp")}
+      ${price("eBay sold", "ebay_avg_sold", "ebay_low", "ebay_high")}
+      ${price("FB local", "fb_avg_price", "fb_low", "fb_high")}
     </div>
 
-    <div class="kv">
-      <div><span>Max buy price (to double your money)</span><b>${money(flip.maxBuy)}</b></div>
-      <div><span>List it at</span><b>${R(r, "recommended_list_price")}</b></div>
-      <div><span>Best place to sell</span><b>${esc(r.best_platform || "—")}</b></div>
-      <div><span>Sells</span><b>${esc(r.sell_speed || "—")}</b></div>
+    <div class="r-stats">
+      ${profitStat("eBay profit", flip.ebayNet)}
+      ${profitStat("FB profit", flip.fbNet)}
+      ${stat("Max buy", money(flip.maxBuy))}
+      ${stat("List at", R(r, "recommended_list_price"))}
     </div>
-    ${profitRows(scan)}
-    ${ratingExplainer(flip)}
-    ${fxNote(r)}
-    ${engineNote(r)}
-    ${marketSection(r)}
+    ${r.best_platform || r.sell_speed ? `<p class="muted small r-where">${esc([r.best_platform && `Best on ${r.best_platform}`, r.sell_speed].filter(Boolean).join(" · "))}</p>` : ""}
+    ${r.engine_note ? `<p class="estimate-note">${esc(r.engine_note)}</p>` : ""}
+    ${marketCheck(r)}
 
-    ${r.reasons?.length ? `<h4>Why</h4><ul>${r.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
-    ${r.tips?.length ? `<h4>Tips</h4><ul>${r.tips.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
-    ${r.better_photo_hint ? `<p class="hint">${esc(r.better_photo_hint)}</p>` : ""}
-    ${r.engine === "cloudflare" && !r.market ? `<p class="estimate-note">eBay/FB prices are AI estimates (Cloudflare free AI, no live search). Tap “eBay sold listings” to confirm before buying.</p>` : ""}
-
-    <div class="links">
-      <a href="${ebaySoldUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">eBay sold listings ${icon("external", "ic-inline")}</a>
-      ${r.barcode ? `<a href="${ebaySoldUrl(r.barcode, cur())}" target="_blank" rel="noopener">eBay sold by barcode ${icon("external", "ic-inline")}</a>` : ""}
-      <a href="${terapeakUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">Terapeak sold data ${icon("external", "ic-inline")}</a>
-      <a href="https://www.facebook.com/marketplace/search/?query=${q}" target="_blank" rel="noopener">FB Marketplace ${icon("external", "ic-inline")}</a>
+    <div class="r-links">
+      <a class="chip" href="${ebaySoldUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">eBay sold ${icon("external", "ic-inline")}</a>
+      <a class="chip" href="https://www.facebook.com/marketplace/search/?query=${q}" target="_blank" rel="noopener">FB Marketplace ${icon("external", "ic-inline")}</a>
+      <a class="chip" href="${terapeakUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">Terapeak ${icon("external", "ic-inline")}</a>
     </div>
-    ${r.sources?.length ? `<details class="sources"><summary>Sources (${r.sources.length})</summary><ul>${r.sources
-      .map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></li>`).join("")}</ul></details>` : ""}
 
-    <div class="edit-grid">
-      <label class="field"><span>Paid (${esc(cur())})</span>
-        <input data-act="paid" type="number" inputmode="decimal" step="0.01" min="0" value="${round2(sv(scan, "paid")) ?? ""}" placeholder="—" /></label>
-      ${inv ? `
-      <label class="field"><span>Status</span>
-        <select data-act="status">${INV_STATUSES.map(([v, l]) => `<option value="${v}" ${scan.status === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <label class="field"><span>Sold for (${esc(cur())})</span>
-        <input data-act="soldFor" type="number" inputmode="decimal" step="0.01" min="0" value="${round2(sv(scan, "soldFor")) ?? ""}" placeholder="—" /></label>` : ""}
+    <div class="r-section">
+      <div class="edit-grid">
+        <label class="field"><span>Paid (${esc(cur())})</span>
+          <input data-act="paid" type="number" inputmode="decimal" step="0.01" min="0" value="${round2(paid) ?? ""}" placeholder="—" /></label>
+        ${inv ? `
+        <label class="field"><span>Status</span>
+          <select data-act="status">${INV_STATUSES.map(([v, l]) => `<option value="${v}" ${scan.status === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="field"><span>Sold for (${esc(cur())})</span>
+          <input data-act="soldFor" type="number" inputmode="decimal" step="0.01" min="0" value="${round2(sv(scan, "soldFor")) ?? ""}" placeholder="—" /></label>` : ""}
+      </div>
+      <label class="field"><span>Notes</span>
+        <input data-act="notes" type="text" value="${esc(scan.notes || "")}" placeholder="Condition, model #, where it's stored" /></label>
     </div>
-    <label class="field"><span>Notes</span>
-      <input data-act="notes" type="text" value="${esc(scan.notes || "")}" placeholder="condition, model #, where it's stored…" /></label>
 
-    <button class="brag-btn full" data-act="brag" type="button">${scan.posts && Object.keys(scan.posts).length ? `${icon("send")} Posted to your crew · share again` : `${icon("send")} Share with the crew`}</button>
-    ${ctx === "inventory"
-      ? ""
-      : inv
-        ? `<p class="muted small center-text in-inv">In your inventory. Manage it from the Inventory tab.</p>`
-        : `<button class="primary full" data-act="inv-add" type="button">${icon("box")} Add to inventory</button>`}
+    <div class="r-actions">
+      <button class="brag-btn" data-act="brag" type="button">${icon("send")} ${scan.posts && Object.keys(scan.posts).length ? "Share again" : "Share"}</button>
+      ${ctx === "inventory" ? "" : inv
+        ? `<span class="r-in-inv">${icon("check", "ic-inline")} In inventory</span>`
+        : `<button class="secondary" data-act="inv-add" type="button">${icon("box")} Add to inventory</button>`}
+    </div>
+
+    <details class="r-details">
+      <summary>${icon("chevronRight", "r-chev")} Details</summary>
+      ${ratingExplainer(flip)}
+      ${list("Why", r.reasons)}
+      ${list("Tips", r.tips)}
+      ${r.better_photo_hint ? `<p class="hint">${esc(r.better_photo_hint)}</p>` : ""}
+      ${marketSection(r)}
+      ${notes.length ? `<h4>Where the prices came from</h4><ul class="r-list">${notes.map(([k, n]) => `<li><b>${k}:</b> ${esc(n)}</li>`).join("")}</ul>` : ""}
+      ${r.sources?.length ? `<h4>Sources</h4><ul class="r-list">${r.sources.map((x) => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a></li>`).join("")}</ul>` : ""}
+      ${r.barcode ? `<p class="small"><a href="${ebaySoldUrl(r.barcode, cur())}" target="_blank" rel="noopener">eBay sold by barcode ${icon("external", "ic-inline")}</a></p>` : ""}
+      <p class="muted small">${esc([
+        engineLabel(r),
+        conf ? `ID confidence ${conf}%` : "",
+        r.condition_assumed ? `Condition: ${r.condition_assumed}` : "",
+        r.category || "",
+      ].filter(Boolean).join(" · "))}</p>
+      ${fxNote(r)}
+    </details>
+
     <div class="modal-foot">
-      <span class="muted small">${new Date(scan.createdAt).toLocaleString()}</span>
+      <span class="muted small">${new Date(scan.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
       ${ctx === "inventory"
-        ? `<button class="ghost small danger-text" data-act="delete-inv" type="button">Delete from inventory</button>`
-        : `<button class="ghost small danger-text" data-act="delete-hist" type="button">Delete from history</button>`}
+        ? `<button class="ghost small danger-text" data-act="delete-inv" type="button">${icon("trash")} Delete from inventory</button>`
+        : `<button class="ghost small danger-text" data-act="delete-hist" type="button">${icon("trash")} Delete</button>`}
     </div>
   </article>`;
 }
 
+function engineLabel(r) {
+  if (r.engine === "gemini") return `Priced by Gemini with a live Google search${settings.location ? ` near ${settings.location}` : ""}`;
+  if (r.engine === "claude") return "Priced by Claude with live web search";
+  if (r.engine === "cloudflare") return "Estimated by Cloudflare AI (no live search)";
+  return "";
+}
+
 async function openScan(id, ctx = "history") {
   const scan = await getScan(id);
+  if (scan && !ratesInfo()) await loadRates();
   if (!scan) return;
   if (scan.inInventory === undefined) scan.inInventory = inInventory(scan);
   const body = $("modal-body");
