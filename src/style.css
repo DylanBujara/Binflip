@@ -24,6 +24,8 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { width: 100%; overflow-x: clip; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; margin: 0; background: var(--bg); color: var(--text); font: 16px/1.375 "gg sans", "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+/* Every tab is at least one screen tall, so short tabs don't end mid-screen. */
+body { min-height: 100vh; min-height: 100dvh; }
 body.no-scroll { overflow: hidden; }
 main { width: 100%; max-width: 680px; overflow-x: clip; margin: 0 auto; padding: 12px 14px calc(var(--tabbar) + 40px + env(safe-area-inset-bottom)); }
 h2 { margin: 8px 0 16px; color: var(--head); }
@@ -227,6 +229,9 @@ button { font: inherit; cursor: pointer; }
 
 /* ---- bottom tab bar ---- */
 .tabbar { position: fixed; bottom: 0; left: 0; right: 0; height: calc(var(--tabbar) + env(safe-area-inset-bottom)); display: flex; align-items: flex-start; justify-content: space-around; background: var(--deep); padding-bottom: env(safe-area-inset-bottom); z-index: 6; }
+/* Paint the tab bar's colour well below the screen edge: iPhone home-screen apps can leave a strip
+   under fixed bottom bars on short pages, and rubber-band scrolling shows it too. */
+.tabbar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 300px; background: var(--deep); }
 .tab { position: relative; flex: 1; background: none; border: 0; color: var(--muted); padding: 9px 0 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .tab .ic { width: 24px; height: 24px; }
 .tab span { font-size: .7rem; font-weight: 600; }
@@ -669,3 +674,10 @@ body[data-view="crew"] main { padding-bottom: calc(var(--tabbar) + 76px + env(sa
 .r-actions > * { white-space: nowrap; font-size: .92rem; }
 .r-links { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .r-links .chip { font-size: .8rem; padding: 5px 10px; flex: none; }
+
+/* Overlays reach 200px past the bottom edge (same iPhone strip issue as the tab bar);
+   extra bottom padding keeps their last line on screen. */
+.modal { bottom: -200px; padding-bottom: calc(230px + env(safe-area-inset-bottom)); }
+.sheet { padding-bottom: 0; }
+.sheet .modal-card { max-height: calc(100% + 0px); padding-bottom: calc(224px + env(safe-area-inset-bottom)); }
+.auth { bottom: -200px; padding-bottom: 240px; }
