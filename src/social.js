@@ -102,7 +102,7 @@ function xpPop(n) {
   setTimeout(() => el.remove(), 1400);
 }
 
-const PAPER = ["#5865f2", "#23a55a", "#f0b232", "#eb459e", "#ffffff", "#00a8fc"];
+const PAPER = ["#16a34a", "#23a55a", "#f0b232", "#eb459e", "#ffffff", "#00a8fc"];
 export function confetti() {
   const box = document.createElement("div");
   box.className = "confetti";
