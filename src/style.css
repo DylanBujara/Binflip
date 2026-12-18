@@ -19,7 +19,8 @@
   --gold: #f0b232;
   --radius: 8px;
   --topbar: 52px;
-  --tabbar: 60px;
+  --tabbar: 56px;
+  --sab: max(6px, calc(env(safe-area-inset-bottom) - 14px));
   color-scheme: dark;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -27,7 +28,7 @@ html, body { width: 100%; overflow-x: clip; -webkit-text-size-adjust: 100%; text
 /* Every tab is at least one screen tall, so short tabs don't end mid-screen. */
 body { min-height: 100vh; min-height: 100dvh; }
 body.no-scroll { overflow: hidden; }
-main { width: 100%; max-width: 680px; overflow-x: clip; margin: 0 auto; padding: 12px 14px calc(var(--tabbar) + 40px + env(safe-area-inset-bottom)); }
+main { width: 100%; max-width: 680px; overflow-x: clip; margin: 0 auto; padding: 12px 14px calc(var(--tabbar) + 40px + var(--sab)); }
 h2 { margin: 8px 0 16px; color: var(--head); }
 h3 { margin: 2px 0; font-size: 1.1rem; color: var(--head); }
 h4 { margin: 18px 0 6px; font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .02em; font-weight: 700; }
@@ -168,7 +169,7 @@ button { font: inherit; cursor: pointer; }
 .sheet .modal-close { background: var(--card2); color: var(--text); top: 12px; right: 12px; }
 .sheet h3 { margin: 4px 44px 12px 0; }
 .sheet .modal-photo { width: 100%; margin: 6px 0 10px; border-radius: var(--radius); }
-.toast { position: fixed; left: 50%; bottom: calc(var(--tabbar) + 76px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--deep); color: var(--head); font-weight: 600; font-size: .9rem; padding: 10px 16px; border-radius: 6px; z-index: 90; box-shadow: 0 8px 24px rgba(0,0,0,.45); max-width: 90vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast { position: fixed; left: 50%; bottom: calc(var(--tabbar) + 76px + var(--sab)); transform: translateX(-50%); background: var(--deep); color: var(--head); font-weight: 600; font-size: .9rem; padding: 10px 16px; border-radius: 6px; z-index: 90; box-shadow: 0 8px 24px rgba(0,0,0,.45); max-width: 90vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 @media (max-width: 380px) { .prices { grid-template-columns: 1fr; } }
 
@@ -228,18 +229,18 @@ button { font: inherit; cursor: pointer; }
 #view-inventory:has(.pick-banner:not([hidden])) .feed-row { box-shadow: inset 0 0 0 1px var(--accent); }
 
 /* ---- bottom tab bar ---- */
-.tabbar { position: fixed; bottom: 0; left: 0; right: 0; height: calc(var(--tabbar) + env(safe-area-inset-bottom)); display: flex; align-items: flex-start; justify-content: space-around; background: var(--deep); padding-bottom: env(safe-area-inset-bottom); z-index: 6; }
+.tabbar { position: fixed; bottom: 0; left: 0; right: 0; height: calc(var(--tabbar) + var(--sab)); display: flex; align-items: flex-start; justify-content: space-around; background: var(--deep); padding-bottom: var(--sab); z-index: 6; }
 /* Paint the tab bar's colour well below the screen edge: iPhone home-screen apps can leave a strip
    under fixed bottom bars on short pages, and rubber-band scrolling shows it too. */
 .tabbar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 300px; background: var(--deep); }
-.tab { position: relative; flex: 1; background: none; border: 0; color: var(--muted); padding: 9px 0 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.tab { position: relative; flex: 1; background: none; border: 0; color: var(--muted); padding: 8px 0 0; height: var(--tabbar); justify-content: flex-start; display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .tab .ic { width: 24px; height: 24px; }
-.tab span { font-size: .7rem; font-weight: 600; }
+.tab > .ic, .tab .scan-circle { flex: 0 0 26px; }
+.tab > span:last-child { font-size: .7rem; font-weight: 600; }
 .tab.active { color: var(--head); }
-.tab-scan { padding-top: 0; }
-.tab-scan .scan-circle { width: 58px; height: 58px; margin-top: -20px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; border: 5px solid var(--deep); }
-.tab-scan .scan-circle .ic { width: 26px; height: 26px; }
-.tab-scan > span:last-child { margin-top: -2px; }
+.tab-scan .scan-circle { width: 48px; height: 26px; border-radius: 13px; background: var(--accent); color: #fff; display: grid; place-items: center; }
+.tab-scan .scan-circle .ic { width: 18px; height: 18px; }
+.tab-scan.active .scan-circle { background: #4752c4; }
 .tab.unread::after { content: ""; position: absolute; top: 7px; right: calc(50% - 18px); width: 10px; height: 10px; background: var(--bad); border-radius: 50%; border: 3px solid var(--deep); }
 .tab:focus, .chip:focus, .feed-row:focus { outline: none; }
 .tab:focus-visible, .chip:focus-visible, .feed-row:focus-visible { outline: 2px solid var(--accent); }
@@ -322,7 +323,7 @@ button { font: inherit; cursor: pointer; }
 .lu-loot { margin-top: 8px; font-size: .8rem; font-weight: 600; background: var(--deep); border-radius: 4px; padding: 4px 8px; }
 
 /* ================= Crew: a Discord text channel ================= */
-body[data-view="crew"] main { padding-bottom: calc(var(--tabbar) + 76px + env(safe-area-inset-bottom)); }
+body[data-view="crew"] main { padding-bottom: calc(var(--tabbar) + 76px + var(--sab)); }
 .crew-top { position: sticky; top: calc(var(--topbar) + env(safe-area-inset-top)); z-index: 4; margin: -12px -14px 0; padding: 0 14px; background: var(--bg); box-shadow: 0 1px 0 rgba(0,0,0,.25); }
 .channel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 46px; }
 .channel-name { display: flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--head); padding: 6px 6px 6px 0; min-width: 0; font-size: 1rem; }
@@ -407,7 +408,7 @@ body[data-view="crew"] main { padding-bottom: calc(var(--tabbar) + 76px + env(sa
 .thread-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; background: var(--panel); border: 0; border-radius: 4px; padding: 5px 10px; color: var(--link); font-weight: 600; font-size: .82rem; }
 .thread-link .ic { width: 16px; height: 16px; color: var(--muted); }
 
-.composer { position: fixed; left: 0; right: 0; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom)); z-index: 5; display: flex; align-items: center; gap: 4px; max-width: 680px; margin: 0 auto; padding: 8px 12px; background: var(--bg); }
+.composer { position: fixed; left: 0; right: 0; bottom: calc(var(--tabbar) + var(--sab)); z-index: 5; display: flex; align-items: center; gap: 4px; max-width: 680px; margin: 0 auto; padding: 8px 12px; background: var(--bg); }
 .composer input { flex: 1; min-width: 0; background: var(--card2); border-radius: 8px; padding: 11px 12px; }
 .composer input:focus { box-shadow: none; }
 .composer-plus { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--card2); color: var(--text); display: grid; place-items: center; }

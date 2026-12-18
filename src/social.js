@@ -470,7 +470,7 @@ function timeAgo(t) {
   if (s < 3600) return `${Math.floor(s / 60)}m`;
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
   if (s < 7 * 86400) return `${Math.floor(s / 86400)}d`;
-  return new Date(t).toLocaleDateString();
+  return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 function renderCrew() {
@@ -637,7 +637,9 @@ function stamp(t) {
   const y = new Date(today);
   y.setDate(today.getDate() - 1);
   if (d.toDateString() === y.toDateString()) return `Yesterday at ${time}`;
-  return `${d.toLocaleDateString()} ${time}`;
+  const opts = { weekday: "short", month: "short", day: "numeric" };
+  if (d.getFullYear() !== today.getFullYear()) opts.year = "numeric";
+  return `${d.toLocaleDateString(undefined, opts)} at ${time}`;
 }
 const clock = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 const replies = (n) => `${n} ${n === 1 ? "reply" : "replies"}`;
