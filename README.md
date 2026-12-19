@@ -7,7 +7,12 @@ Snap a photo of a bin-store / liquidation find and get:
   city in You → AI & Pricing), with the local listings it was based on. This drives the rating by default.
 - **Average eBay sold price** and **MSRP** for reference
 - Max price worth paying, suggested list price, best platform, estimated profit after fees
-- One-tap links to eBay sold listings and FB Marketplace to double-check
+- A short result card with four tappable rows: **MSRP** (opens the manufacturer's page), **Facebook
+  Marketplace** local value (opens Marketplace), **eBay** average of current listings (opens eBay) and
+  **Sell speed** (estimated days to sell locally: 1 day, 1 week, 2 weeks, 3 weeks, 1 month+). Everything
+  else is under Details.
+- Barcode reading covers UPC/EAN (including Chinese 690–699 EANs), Amazon FNSKU (X00…), ASIN (B0…) and
+  LPN return stickers, ITF-14 carton codes, GS1-128 and QR / Data Matrix codes.
 
 Every scan is saved to **History** on your phone (photo + prices). Mark items as
 bought / listed / sold, record what they sold for, search, and export to CSV.

@@ -2,9 +2,9 @@ import "./style.css";
 import { analyzeWithCloudflare } from "./cloudflare.js";
 import { analyzeWithGemini, GeminiUnavailable } from "./gemini.js";
 import { saveScan, listScans, deleteScan, getScan } from "./db.js";
-import { findBarcode, detectCode, prepareBarcodeReader, warmBarcodeReader } from "./barcode.js";
+import { findBarcode, detectCode, prepareBarcodeReader, warmBarcodeReader, codeKind } from "./barcode.js";
 import { flipScore, EBAY_FEE, ASKING_TO_SOLD, TARGET_MULTIPLE } from "./flip.js";
-import { lookupUpc, lookupMarket, marketStatus, productHint, ebaySoldUrl, terapeakUrl } from "./market.js";
+import { lookupUpc, lookupMarket, marketStatus, productHint, ebaySoldUrl, ebayListedUrl, terapeakUrl } from "./market.js";
 import { icon, hydrateIcons } from "./icons.js";
 import { initSocial, openArmory, renderView as renderSocialView, authToken, shareScan, syncSold, confetti, openComposer } from "./social.js";
 import { CURRENCIES, isCurrency, loadRates, ratesInfo, convert, formatMoney, currencySymbol } from "./currency.js";
@@ -61,6 +61,7 @@ const inInventory = (s) => s.inInventory ?? ["bought", "listed", "sold"].include
 // currency chosen in Settings before it is shown or compared.
 const cur = () => settings.currency;
 const money = (n) => formatMoney(n, cur()); // n is already in the display currency
+const cash = (n) => money(n).replace(/[.,]00(?=\D*$)/, ""); // "$25" instead of "$25.00" (keeps real cents)
 const toCur = (amount, from) => convert(amount, from || "USD", cur());
 function moneyFrom(amount, from) {
   if (amount == null || amount === "" || isNaN(amount)) return "—";
@@ -243,7 +244,7 @@ async function openLive() {
     $("live-status").textContent = "Barcode reader failed to load. Check your connection and try again.";
     return;
   }
-  $("live-status").textContent = "Point at a barcode";
+  $("live-status").textContent = "Point at a barcode, QR code or Amazon sticker";
   live.timer = setInterval(liveTick, 180);
 }
 
@@ -309,7 +310,9 @@ async function liveHit(code, video) {
   navigator.vibrate?.(80);
   live.count++;
   $("live-count").textContent = `${live.count} scanned`;
-  $("live-status").textContent = code ? `Got ${code}. Scanning in background…` : "Snapped. Scanning in background…";
+  const what = { fnsku: "Amazon sticker", asin: "Amazon label", lpn: "Amazon returns tag", url: "QR code", label: "label" }[codeKind(code)];
+  const shown = code && code.length > 24 ? `${code.slice(0, 22)}…` : code;
+  $("live-status").textContent = code ? `Got ${what ? `${what} ` : ""}${shown}. Scanning in background…` : "Snapped. Scanning in background…";
   const guide = document.querySelector(".live-guide");
   guide.classList.add("hit");
   setTimeout(() => guide.classList.remove("hit"), 600);
@@ -652,13 +655,13 @@ const range = (r, lo, hi) => (r[lo] == null && r[hi] == null ? "" : `<div class=
 function buyAdvice(f, paid) {
   if (f.payout == null) return "";
   const where = f.channel === "eBay" ? "on eBay (after fees)" : "locally";
-  const cap = `Pay at most ${money(f.maxBuy)} to double your money.`;
-  if (paid == null) return `Sells for about ${money(f.payout)} ${where}. ${cap}`;
+  const cap = `Pay at most ${cash(f.maxBuy)} to double your money.`;
+  if (paid == null) return `Sells for about ${cash(f.payout)} ${where}. ${cap}`;
   const profit = f.payout - paid;
-  if (f.rating >= 5) return `Buy it. Sells for about ${money(f.payout)} ${where}, about ${money(profit)} profit on ${money(paid)}.`;
-  if (f.rating >= 3) return `Maybe. Sells for about ${money(f.payout)} ${where}: ${money(profit)} profit if it sells at that price. ${cap}`;
-  if (profit > 0) return `Pass. Only about ${money(profit)} profit ${where}, not worth the time. ${cap}`;
-  return `Pass. Sells for about ${money(f.payout)} ${where}, less than the ${money(paid)} you'd pay.`;
+  if (f.rating >= 5) return `Buy it. Sells for about ${cash(f.payout)} ${where}, about ${cash(profit)} profit on ${cash(paid)}.`;
+  if (f.rating >= 3) return `Maybe. Sells for about ${cash(f.payout)} ${where}: ${cash(profit)} profit if it sells at that price. ${cap}`;
+  if (profit > 0) return `Pass. Only about ${cash(profit)} profit ${where}, not worth the time. ${cap}`;
+  return `Pass. Sells for about ${cash(f.payout)} ${where}, less than the ${cash(paid)} you'd pay.`;
 }
 
 function localComps(r) {
@@ -668,6 +671,35 @@ function localComps(r) {
     const body = `<span class="r-comp-title">${esc(c.title)}</span><span class="r-comp-src">${esc(c.source || "")}</span><b>${c.price != null ? moneyFrom(c.price, r.currency) : "—"}</b>`;
     return c.url ? `<a class="r-comp" href="${esc(c.url)}" target="_blank" rel="noopener">${body}</a>` : `<div class="r-comp">${body}</div>`;
   }).join("")}</div>`;
+}
+
+// How fast it sells locally: the AI's estimate in days, shown as a simple label and a 5-step bar.
+const SPEED_STEPS = [[1, "1 day"], [3, "2–3 days"], [7, "1 week"], [14, "2 weeks"], [21, "3 weeks"], [35, "1 month"]];
+function sellSpeed(r) {
+  const days = r.sell_days ?? { fast: 3, medium: 14, slow: 45 }[r.sell_speed] ?? null;
+  if (days == null) return null;
+  const i = SPEED_STEPS.findIndex(([d]) => days <= d);
+  const label = i === -1 ? "1+ months" : SPEED_STEPS[i][1];
+  const level = i === -1 ? 0 : Math.max(1, 5 - Math.max(0, i - 1)); // 1 day / 2-3 days = 5 bars ... 1 month = 1
+  const word = level >= 4 ? "Sells fast" : level >= 2 ? "Average" : "Slow";
+  return { days, label, level, word, tone: level >= 4 ? "good" : level >= 2 ? "ok" : "bad", estimated: r.sell_days == null };
+}
+
+/** eBay tile value: live listing median (eBay API) > AI's average of current listings > AI's sold average. */
+function ebayValue(r) {
+  const live = r.market ? liveMedian(r) : null;
+  if (live != null) return { value: live, sub: `Avg of ${r.market.total || "current"} current listings` };
+  if (r.ebay_avg_listed != null) return { value: rv(r, "ebay_avg_listed"), sub: `Avg of ${r.ebay_listed_count ? `${r.ebay_listed_count} ` : ""}current listings` };
+  if (r.ebay_avg_sold != null) return { value: rv(r, "ebay_avg_sold"), sub: "Avg sold price" };
+  return { value: null, sub: "No listings found" };
+}
+
+function msrpLink(r) {
+  if (r.msrp_url) return { href: r.msrp_url, sub: (() => { try { return new URL(r.msrp_url).hostname.replace(/^www\./, ""); } catch { return "Manufacturer site"; } })() };
+  const amazon = cur() === "CAD" ? "www.amazon.ca" : cur() === "GBP" ? "www.amazon.co.uk" : "www.amazon.com";
+  if (codeKind(r.barcode) === "asin") return { href: `https://${amazon}/dp/${r.barcode}`, sub: amazon.replace(/^www\./, "") };
+  const q = [r.brand, r.model || r.item_name, "official site"].filter(Boolean).join(" ");
+  return { href: `https://www.google.com/search?q=${encodeURIComponent(q)}`, sub: "Find manufacturer site" };
 }
 
 function renderResult(scan, ctx = "history") {
@@ -680,8 +712,6 @@ function renderResult(scan, ctx = "history") {
   const inv = inInventory(scan);
   const paid = sv(scan, "paid");
   const stat = (label, value, tone = "") => `<div class="r-stat"><span>${label}</span><b class="${tone}">${value}</b></div>`;
-  const profitStat = (label, net) => (net == null || paid == null ? "" : stat(label, money(net - paid), net - paid >= 0 ? "pos" : "neg"));
-  const price = (label, f, lo, hi) => `<div class="r-price"><span>${label}</span><b>${R(r, f)}</b>${r[lo] != null || r[hi] != null ? `<small>${R(r, lo)} – ${R(r, hi)}</small>` : ""}</div>`;
   const list = (title, items) => (items?.length ? `<h4>${title}</h4><ul class="r-list">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
   const notes = [["Local (Facebook)", r.fb_note], ["eBay", r.ebay_note], ["MSRP", r.msrp_source]].filter(([, n]) => n);
 
@@ -697,31 +727,41 @@ function renderResult(scan, ctx = "history") {
       </div>
     </div>
 
-    <div class="r-cur">Prices in ${esc(cur())}</div>
-    <div class="r-prices">
-      ${price("Local value", "fb_avg_price", "fb_low", "fb_high")}
-      ${price("eBay sold", "ebay_avg_sold", "ebay_low", "ebay_high")}
-      ${price("MSRP", "msrp")}
-    </div>
-    ${buyAdvice(flip, paid) ? `<p class="r-advice ${cls}">${esc(buyAdvice(flip, paid))}</p>` : ""}
-    ${settings.basis === "local" && flip.channel === "eBay" ? `<p class="estimate-note">No local Facebook Marketplace price found for this one, so the rating uses eBay.</p>` : ""}
-    ${settings.basis === "local" && !settings.location ? `<p class="estimate-note">Set your city in You → AI &amp; Pricing so prices come from Facebook Marketplace near you.</p>` : ""}
-    ${localComps(r)}
+    ${(() => {
+      const advice = buyAdvice(flip, paid);
+      return advice ? `<p class="r-advice ${cls}">${esc(advice)}</p>` : "";
+    })()}
 
-    <div class="r-stats">
-      ${profitStat("eBay profit", flip.ebayNet)}
-      ${profitStat("FB profit", flip.fbNet)}
-      ${stat("Max buy", money(flip.maxBuy))}
-      ${stat("List at", R(r, "recommended_list_price"))}
-    </div>
-    ${r.best_platform || r.sell_speed ? `<p class="muted small r-where">${esc([r.best_platform && `Best on ${r.best_platform}`, r.sell_speed].filter(Boolean).join(" · "))}</p>` : ""}
-    ${r.engine_note ? `<p class="estimate-note">${esc(r.engine_note)}</p>` : ""}
-    ${marketCheck(r)}
-
-    <div class="r-links">
-      <a class="chip" href="${ebaySoldUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">eBay sold ${icon("external", "ic-inline")}</a>
-      <a class="chip" href="https://www.facebook.com/marketplace/search/?query=${q}" target="_blank" rel="noopener">FB Marketplace ${icon("external", "ic-inline")}</a>
-      <a class="chip" href="${terapeakUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">Terapeak ${icon("external", "ic-inline")}</a>
+    <div class="r-tiles">
+      ${(() => {
+        const unit = `<small>${esc(cur())}</small>`;
+        const val = (n) => (n == null ? `<b class="muted">—</b>` : `<b>${cash(n)} ${unit}</b>`);
+        const tile = (href, ic, label, sub, value, extra = "") => `
+          <a class="r-tile ${extra}" href="${esc(href)}" target="_blank" rel="noopener">
+            <span class="r-tile-ic">${icon(ic)}</span>
+            <span class="r-tile-main"><span class="r-tile-label">${label}</span><small>${sub}</small></span>
+            <span class="r-tile-val">${value}</span>
+            ${icon("external", "r-tile-go")}
+          </a>`;
+        const m = msrpLink(r);
+        const fbSub = r.fb_avg_price == null
+          ? "No local listings found"
+          : !settings.location
+            ? "Set your city in You → AI &amp; Pricing"
+            : `${r.fb_low != null && r.fb_high != null ? `${cash(rv(r, "fb_low"))}–${cash(rv(r, "fb_high"))} · ` : ""}near ${esc(settings.location)}`;
+        const e = ebayValue(r);
+        const sp = sellSpeed(r);
+        return [
+          tile(m.href, "tag", "MSRP", esc(m.sub), val(rv(r, "msrp"))),
+          tile(`https://www.facebook.com/marketplace/search/?query=${q}`, "home", "Facebook Marketplace", fbSub, val(rv(r, "fb_avg_price")), flip.channel === "Facebook Marketplace" ? "main" : ""),
+          tile(ebayListedUrl(r.ebay_search_query || r.item_name, cur()), "cart", "eBay", esc(e.sub), val(e.value), flip.channel === "eBay" ? "main" : ""),
+          `<div class="r-tile r-speed">
+            <span class="r-tile-ic">${icon("clock")}</span>
+            <span class="r-tile-main"><span class="r-tile-label">Sell speed</span><small>${sp ? esc(sp.word + (r.sell_note ? ` · ${r.sell_note}` : "")) : "Not enough local data"}</small></span>
+            <span class="r-tile-val">${sp ? `<b class="${sp.tone}-text">${esc(sp.label)}</b><span class="speed-bar">${[1, 2, 3, 4, 5].map((n) => `<i class="${n <= sp.level ? sp.tone : ""}"></i>`).join("")}</span>` : `<b class="muted">—</b>`}</span>
+          </div>`,
+        ].join("");
+      })()}
     </div>
 
     <div class="r-section">
@@ -734,8 +774,6 @@ function renderResult(scan, ctx = "history") {
         <label class="field"><span>Sold for (${esc(cur())})</span>
           <input data-act="soldFor" type="number" inputmode="decimal" step="0.01" min="0" value="${round2(sv(scan, "soldFor")) ?? ""}" placeholder="—" /></label>` : ""}
       </div>
-      <label class="field"><span>Notes</span>
-        <input data-act="notes" type="text" value="${esc(scan.notes || "")}" placeholder="Condition, model #, where it's stored" /></label>
     </div>
 
     <div class="r-actions">
@@ -747,6 +785,18 @@ function renderResult(scan, ctx = "history") {
 
     <details class="r-details">
       <summary>${icon("chevronRight", "r-chev")} Details</summary>
+      <label class="field"><span>Notes</span>
+        <input data-act="notes" type="text" value="${esc(scan.notes || "")}" placeholder="Condition, model #, where it's stored" /></label>
+      ${r.engine_note ? `<p class="estimate-note">${esc(r.engine_note)}</p>` : ""}
+      ${localComps(r)}
+      <div class="r-stats">
+        ${paid != null && flip.fbNet != null ? stat("FB profit", money(flip.fbNet - paid), flip.fbNet - paid >= 0 ? "pos" : "neg") : ""}
+        ${paid != null && flip.ebayNet != null ? stat("eBay profit (after fees)", money(flip.ebayNet - paid), flip.ebayNet - paid >= 0 ? "pos" : "neg") : ""}
+        ${stat("Max buy", money(flip.maxBuy))}
+        ${stat("List at", R(r, "recommended_list_price"))}
+        ${r.ebay_avg_sold != null ? stat("eBay sold avg", R(r, "ebay_avg_sold")) : ""}
+      </div>
+      ${marketCheck(r)}
       ${ratingExplainer(flip)}
       ${r.buy_advice ? `<h4>AI's take</h4><p class="small">${esc(r.buy_advice)}</p>` : ""}
       ${list("Why", r.reasons)}
@@ -755,7 +805,8 @@ function renderResult(scan, ctx = "history") {
       ${marketSection(r)}
       ${notes.length ? `<h4>Where the prices came from</h4><ul class="r-list">${notes.map(([k, n]) => `<li><b>${k}:</b> ${esc(n)}</li>`).join("")}</ul>` : ""}
       ${r.sources?.length ? `<h4>Sources</h4><ul class="r-list">${r.sources.map((x) => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a></li>`).join("")}</ul>` : ""}
-      ${r.barcode ? `<p class="small"><a href="${ebaySoldUrl(r.barcode, cur())}" target="_blank" rel="noopener">eBay sold by barcode ${icon("external", "ic-inline")}</a></p>` : ""}
+      ${r.barcode ? `<p class="small">Code: ${esc(r.barcode)}${codeKind(r.barcode) === "gtin" ? ` · <a href="${ebaySoldUrl(r.barcode, cur())}" target="_blank" rel="noopener">eBay sold by barcode ${icon("external", "ic-inline")}</a>` : ""}</p>` : ""}
+      <p class="small"><a href="${ebaySoldUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">eBay sold listings ${icon("external", "ic-inline")}</a> · <a href="${terapeakUrl(r.ebay_search_query || r.item_name, cur())}" target="_blank" rel="noopener">Terapeak ${icon("external", "ic-inline")}</a></p>
       <p class="muted small">${esc([
         engineLabel(r),
         conf ? `ID confidence ${conf}%` : "",
@@ -1127,7 +1178,7 @@ loadRates().then(rerenderAll);
 
 async function renderMarketStatus() {
   const el = $("market-status");
-  el.innerHTML = `<div class="ms-row"><span class="dot on"></span><div><b>Barcode lookup: on (free)</b><div class="muted small">Any UPC/EAN barcode in your photos is read automatically and looked up for the exact product and current store prices.</div></div></div>
+  el.innerHTML = `<div class="ms-row"><span class="dot on"></span><div><b>Barcode lookup: on (free)</b><div class="muted small">Barcodes in your photos are read automatically: UPC/EAN (including Chinese 690–699 codes), Amazon FNSKU / ASIN / LPN stickers, carton codes and QR codes. Retail barcodes are looked up for the exact product and store prices; Amazon stickers point the AI at the Amazon listing.</div></div></div>
     <div class="ms-row" id="ebay-status"><span class="spinner"></span><div class="muted small">Checking live eBay prices</div></div>`;
   const enabled = await marketStatus();
   const box = $("ebay-status");

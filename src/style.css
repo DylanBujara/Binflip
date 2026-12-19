@@ -707,3 +707,29 @@ body[data-view="crew"] main { padding-bottom: calc(var(--tabbar) + 76px + var(--
 .r-comp-src { grid-area: s; font-size: .72rem; color: var(--muted); }
 .r-comp b { grid-area: p; align-self: center; color: var(--head); }
 a.r-comp .r-comp-title { color: var(--link); }
+
+/* Result card: four tappable rows (MSRP, Facebook, eBay, sell speed). */
+.r-tiles { display: grid; gap: 6px; margin-top: 12px; }
+.r-tile { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto 16px; align-items: center; gap: 10px; background: var(--deep); border: 1px solid transparent; border-radius: 8px; padding: 10px 12px; color: var(--text); text-decoration: none; }
+.r-tile:active { background: var(--card2); }
+.r-tile.main { border-color: var(--accent); }
+.r-tile-ic { width: 34px; height: 34px; border-radius: 50%; background: var(--card2); display: grid; place-items: center; color: var(--head); }
+.r-tile-ic .ic { width: 18px; height: 18px; }
+.r-tile.main .r-tile-ic { background: var(--accent); color: #fff; }
+.r-tile-main { display: grid; min-width: 0; }
+.r-tile-label { font-weight: 700; color: var(--head); font-size: .92rem; }
+.r-tile-main small { color: var(--muted); font-size: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r-tile-val { text-align: right; display: grid; justify-items: end; gap: 3px; }
+.r-tile-val b { font-size: 1.1rem; color: var(--head); white-space: nowrap; }
+.r-tile-val b small { font-size: .65rem; color: var(--muted); font-weight: 700; }
+.r-tile-go { width: 14px; height: 14px; color: var(--muted); }
+.r-speed { grid-template-columns: 34px minmax(0, 1fr) auto; }
+.speed-bar { display: flex; gap: 3px; }
+.speed-bar i { width: 10px; height: 5px; border-radius: 2px; background: var(--line); }
+.speed-bar i.good { background: var(--good); } .speed-bar i.ok { background: var(--ok); } .speed-bar i.bad { background: var(--bad); }
+.good-text { color: var(--good) !important; } .ok-text { color: var(--ok) !important; } .bad-text { color: var(--bad) !important; }
+.r-advice { margin-top: 12px; }
+.r-details .r-stats { margin: 8px 0; }
+.r-details .field { margin: 6px 0 10px; }
+.r-tile, .r-tile:hover, .r-tile:focus, .r-tile * { text-decoration: none; }
+.result .modal-photo { max-height: 180px; }
