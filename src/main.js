@@ -1,7 +1,7 @@
 import "./style.css";
 import { analyzeWithCloudflare } from "./cloudflare.js";
 import { analyzeWithGemini, GeminiUnavailable } from "./gemini.js";
-import { saveScan, listScans, deleteScan, getScan } from "./db.js";
+import { saveScan, listScans, deleteScan, getScan, fetchPhoto, setSyncAccount } from "./db.js";
 import { findBarcode, detectCode, prepareBarcodeReader, warmBarcodeReader, codeKind } from "./barcode.js";
 import { flipScore, EBAY_FEE, ASKING_TO_SOLD, TARGET_MULTIPLE } from "./flip.js";
 import { lookupUpc, lookupMarket, marketStatus, productHint, ebaySoldUrl, ebayListedUrl, terapeakUrl } from "./market.js";
@@ -841,6 +841,16 @@ async function openScan(id, ctx = "history") {
   body.innerHTML = renderResult(scan, ctx);
   $("modal").hidden = false;
   document.body.classList.add("no-scroll");
+  // Scanned on another device: show the thumbnail now, the full photo once it downloads.
+  if (!scan.photo && scan.photoRemote) {
+    fetchPhoto(scan.id).then((photo) => {
+      if (!photo) return;
+      scan.photo = photo;
+      scan.photoSynced = true;
+      const img = body.querySelector(".modal-photo");
+      if (img) img.src = photo;
+    });
+  }
 
   const save = async () => { await saveScan(scan); refreshLists(); updateFeedRow(scan); };
   const amounts = () => ({ paid: round2(sv(scan, "paid")), sold: round2(sv(scan, "soldFor")) });
@@ -1208,6 +1218,11 @@ initSocial({
   loadImage,
   pickFind,
   onSignedIn: () => renderSocialView(currentView),
+  // Scans follow the account: upload this phone's, download the ones made on other devices.
+  onAccount: (user, token) => {
+    setSyncAccount(user, token, () => refreshLists());
+    refreshLists();
+  },
 });
 
 // iPhone home-screen apps sometimes get a viewport that stops short of the

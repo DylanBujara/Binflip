@@ -1,5 +1,23 @@
 // BinFlip social data (Cloudflare D1). Run by the Worker on start-up: every statement is IF NOT EXISTS.
 export const SCHEMA = `
+CREATE TABLE IF NOT EXISTS scans (
+  user_id TEXT NOT NULL,
+  id TEXT NOT NULL,                    -- the scan's id from the phone
+  data TEXT NOT NULL,                  -- the scan record as JSON (prices, notes, status...), without photos
+  thumb TEXT,                          -- small data:image/jpeg for lists
+  has_photo INTEGER NOT NULL DEFAULT 0,
+  deleted INTEGER NOT NULL DEFAULT 0,  -- tombstone so other devices remove it too
+  updated_at INTEGER NOT NULL,         -- when the user changed it (device clock): newest wins
+  synced_at INTEGER NOT NULL,          -- when the server stored it: devices pull everything after their last sync
+  PRIMARY KEY (user_id, id)
+);
+CREATE INDEX IF NOT EXISTS scans_sync ON scans(user_id, synced_at);
+CREATE TABLE IF NOT EXISTS scan_photos (
+  user_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  photo TEXT NOT NULL,
+  PRIMARY KEY (user_id, id)
+);
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   ident TEXT NOT NULL UNIQUE,          -- normalised email or phone number used to sign in

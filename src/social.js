@@ -301,6 +301,7 @@ export function signOut(expired = false) {
   state.token = "";
   state.me = null;
   localStorage.removeItem("binflip.token");
+  app.onAccount?.(null, "");
   renderMeChip();
   $("auth").hidden = false;
   if (expired) {
@@ -334,6 +335,7 @@ export async function refreshMe() {
   } catch {
     return state.me;
   }
+  app.onAccount?.(state.me.user, state.token);
   const ids = state.me.lobbies.map((l) => l.id);
   if (!ids.includes(state.lobbyId)) setLobby(ids[0] || "");
   renderMeChip();
@@ -1616,8 +1618,8 @@ function renderProfile() {
     <button class="ghost small danger-text" data-act="logout" type="button">Sign out</button>`;
   box.querySelector('[data-act="logout"]').addEventListener("click", () => {
     const msg = user.guest
-      ? "Sign out of this guest account? Without saving it first, you can't get back into it (your XP, gear and crews). Your scans stay on this phone."
-      : "Sign out? Your scans stay on this phone.";
+      ? "Sign out of this guest account? Without saving it first, you can't get back into it (your scans, XP, gear and crews)."
+      : "Sign out? Your scans are saved to your account and come back when you sign in.";
     if (confirm(msg)) signOut();
   });
   $("guest-save")?.addEventListener("submit", async (e) => {

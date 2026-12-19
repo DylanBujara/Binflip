@@ -688,6 +688,85 @@ async function deleteMeetup(meetupId, user, env) {
   return json({ ok: true });
 }
 
+// ---------- scan sync (history + inventory on every device signed into the account) ----------
+const SCAN_LIMIT = 10000; // per account
+const PAGE = 100;
+
+async function pullScans(url, user, env) {
+  const since = Number(url.searchParams.get("since")) || 0;
+  const { results } = await env.DB.prepare(
+    "SELECT id, data, thumb, has_photo, deleted, updated_at, synced_at FROM scans WHERE user_id = ? AND synced_at >= ? ORDER BY synced_at, id LIMIT ?",
+  )
+    .bind(user.id, since, PAGE + 1)
+    .all();
+  const more = results.length > PAGE;
+  const rows = results.slice(0, PAGE);
+  return json({
+    scans: rows.map((r) => ({
+      id: r.id,
+      data: r.deleted ? null : JSON.parse(r.data),
+      thumb: r.thumb,
+      has_photo: Boolean(r.has_photo),
+      deleted: Boolean(r.deleted),
+      updated_at: r.updated_at,
+      synced_at: r.synced_at,
+    })),
+    more,
+    cursor: rows.length ? rows[rows.length - 1].synced_at : since,
+  });
+}
+
+async function pushScan(req, id, user, env) {
+  if (!/^[\w-]{1,64}$/.test(id)) fail(400, "Bad scan id.");
+  const body = await req.json();
+  const updatedAt = Number(body.updated_at);
+  if (!Number.isFinite(updatedAt) || updatedAt <= 0) fail(400, "Bad timestamp.");
+  const data = JSON.stringify(body.data ?? null);
+  if (!body.data || typeof body.data !== "object") fail(400, "Missing scan.");
+  if (data.length > 200_000) fail(413, "Scan too big.");
+  const thumb = image(body.thumb, 120_000);
+  const photo = image(body.photo, 1_500_000);
+  const existing = await env.DB.prepare("SELECT updated_at, has_photo FROM scans WHERE user_id = ? AND id = ?").bind(user.id, id).first();
+  if (!existing) {
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM scans WHERE user_id = ?").bind(user.id).first();
+    if (n.n >= SCAN_LIMIT) fail(429, "Your account is full. Delete some old scans.");
+  }
+  // Newest change wins; an older copy from another device is ignored.
+  if (existing && existing.updated_at > updatedAt) return json({ ok: true, stale: true });
+  const stmts = [
+    env.DB.prepare(
+      `INSERT INTO scans (user_id, id, data, thumb, has_photo, deleted, updated_at, synced_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+       ON CONFLICT (user_id, id) DO UPDATE SET data = excluded.data, thumb = COALESCE(excluded.thumb, scans.thumb),
+         has_photo = MAX(scans.has_photo, excluded.has_photo), deleted = 0, updated_at = excluded.updated_at, synced_at = excluded.synced_at`,
+    ).bind(user.id, id, data, thumb, photo ? 1 : 0, updatedAt, now()),
+  ];
+  if (photo) {
+    stmts.push(env.DB.prepare("INSERT INTO scan_photos (user_id, id, photo) VALUES (?, ?, ?) ON CONFLICT (user_id, id) DO UPDATE SET photo = excluded.photo").bind(user.id, id, photo));
+  }
+  await env.DB.batch(stmts);
+  return json({ ok: true });
+}
+
+async function removeScan(url, id, user, env) {
+  const updatedAt = Number(url.searchParams.get("updated_at")) || now();
+  const existing = await env.DB.prepare("SELECT updated_at FROM scans WHERE user_id = ? AND id = ?").bind(user.id, id).first();
+  if (existing && existing.updated_at > updatedAt) return json({ ok: true, stale: true });
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO scans (user_id, id, data, thumb, has_photo, deleted, updated_at, synced_at) VALUES (?, ?, '{}', NULL, 0, 1, ?, ?)
+       ON CONFLICT (user_id, id) DO UPDATE SET data = '{}', thumb = NULL, has_photo = 0, deleted = 1, updated_at = excluded.updated_at, synced_at = excluded.synced_at`,
+    ).bind(user.id, id, updatedAt, now()),
+    env.DB.prepare("DELETE FROM scan_photos WHERE user_id = ? AND id = ?").bind(user.id, id),
+  ]);
+  return json({ ok: true });
+}
+
+async function scanPhoto(id, user, env) {
+  const row = await env.DB.prepare("SELECT photo FROM scan_photos WHERE user_id = ? AND id = ?").bind(user.id, id).first();
+  if (!row) fail(404, "No photo.");
+  return json({ photo: row.photo });
+}
+
 // ---------- router ----------
 export async function handleSocial(request, env) {
   const url = new URL(request.url);
@@ -719,6 +798,10 @@ export async function handleSocial(request, env) {
     }
     if (route("POST", ["auth", "upgrade"])) return await upgrade(request, user, env);
     if (route("GET", ["me"])) return await me(user, env);
+    if (route("GET", ["scans"])) return await pullScans(url, user, env);
+    if ((p = route("PUT", ["scans", ":"]))) return await pushScan(request, p[0], user, env);
+    if ((p = route("DELETE", ["scans", ":"]))) return await removeScan(url, p[0], user, env);
+    if ((p = route("GET", ["scans", ":", "photo"]))) return await scanPhoto(p[0], user, env);
     if (route("PATCH", ["me"])) return await updateMe(request, user, env);
     if (route("POST", ["lobbies"])) return await createLobby(request, user, env);
     if (route("POST", ["lobbies", "join"])) return await joinLobby(request, user, env);
@@ -759,5 +842,5 @@ export async function handleSocial(request, env) {
   }
 }
 
-export const SOCIAL_ROUTES = /^\/api\/(auth|me|lobbies|posts|comments|meetups)(\/|$)/;
+export const SOCIAL_ROUTES = /^\/api\/(auth|me|lobbies|posts|comments|meetups|scans)(\/|$)/;
 export { REACTIONS, AVATARS };

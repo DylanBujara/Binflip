@@ -14,7 +14,7 @@ Snap a photo of a bin-store / liquidation find and get:
 - Barcode reading covers UPC/EAN (including Chinese 690–699 EANs), Amazon FNSKU (X00…), ASIN (B0…) and
   LPN return stickers, ITF-14 carton codes, GS1-128 and QR / Data Matrix codes.
 
-Every scan is saved to **History** on your phone (photo + prices). Mark items as
+Every scan is saved to **History** (photo + prices) and synced to your account, so any phone or laptop signed into it shows the same history and inventory. Mark items as
 bought / listed / sold, record what they sold for, search, and export to CSV.
 
 ## How it works
