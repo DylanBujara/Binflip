@@ -2,10 +2,10 @@
 
 Snap a photo of a bin-store / liquidation find and get:
 
-- **Flip rating** (1–10) with a FLIP / MAYBE / PASS verdict and reasons
-- **MSRP** (original retail)
-- **Average eBay sold price** (with low–high range)
-- **Average Facebook Marketplace price** (local to your area if set)
+- **Flip rating** (1–10) with a FLIP / MAYBE / PASS verdict and a plain "buy it / pass" line
+- **Local market value**: what it realistically sells for on Facebook Marketplace near you (set your
+  city in You → AI & Pricing), with the local listings it was based on. This drives the rating by default.
+- **Average eBay sold price** and **MSRP** for reference
 - Max price worth paying, suggested list price, best platform, estimated profit after fees
 - One-tap links to eBay sold listings and FB Marketplace to double-check
 
@@ -74,8 +74,13 @@ your phone and use *Share → Add to Home Screen*.
 
 ## Accounts, crews and hunts
 
-- Sign in with an email or phone number and a password (hashed with PBKDF2; sessions last 90 days).
-  The AI and barcode lookups only work for signed-in users.
+- Sign in with an email or phone number and a password (hashed with PBKDF2; sessions last 90 days),
+  or tap **Continue as guest** for a password-less account. Guests can save it as a full account later
+  in You → My Account and keep their XP, gear and crews. The AI and barcode lookups only work for
+  signed-in users (guests included).
+- Prices default to Canadian dollars (change in You → Region & Currency).
+- The flip rating is based on the local Facebook Marketplace value; switch to "best of eBay or Facebook"
+  in You → AI & Pricing.
 - **Crew** tab: a Discord-style text channel for your crew. Tap `# crew-name` to switch, create or
   join crews; the people icon shows the member list; invite with a code or link (`?join=CODE`).
   Chat, share pulls ("Share with the crew" on any scan, or **+** → Share a find) as rich embeds, upload

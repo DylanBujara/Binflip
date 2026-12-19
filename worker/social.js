@@ -161,6 +161,42 @@ async function login(req, env) {
   return json({ token: await newSession(env, u.id), user: { id: u.id, name: u.name, avatar: u.avatar, ident: u.ident } });
 }
 
+// Guests get a real (password-less) account so scans, the AI and crews all work.
+// Their sign-in key is "guest:<uuid>", which normalizeIdent never produces, so nobody can log into one.
+const isGuest = (ident) => String(ident || "").startsWith("guest:");
+const publicIdent = (ident) => (isGuest(ident) ? null : ident);
+
+async function guest(req, env) {
+  const body = await req.json().catch(() => ({}));
+  if (env.APP_PASSCODE && String(body.invite || "").trim() !== env.APP_PASSCODE) fail(403, "Wrong invite code.");
+  const ip = req.headers.get("cf-connecting-ip") || "?";
+  if (await tooManyAttempts(env, [[`guest:${ip}`, 10]])) fail(429, "Too many guest sign-ins from here. Try again in 15 minutes.");
+  await recordAttempt(env, [[`guest:${ip}`]]);
+  const user = { id: uid(), name: `Guest ${Math.floor(1000 + Math.random() * 9000)}`, avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)] };
+  await env.DB.prepare("INSERT INTO users (id, ident, name, avatar, pw_hash, pw_salt, created_at) VALUES (?, ?, ?, ?, '', '', ?)")
+    .bind(user.id, `guest:${user.id}`, user.name, user.avatar, now())
+    .run();
+  return json({ token: await newSession(env, user.id), user: { ...user, ident: null, guest: true } });
+}
+
+/** Turn a guest into a full account, keeping everything they've done. */
+async function upgrade(req, user, env) {
+  if (!isGuest(user.ident)) fail(400, "You already have an account.");
+  const body = await req.json();
+  const ident = normalizeIdent(body.ident);
+  if (!ident) fail(400, "Enter a valid email or phone number.");
+  const password = String(body.password || "");
+  if (password.length < 8) fail(400, "Password needs at least 8 characters.");
+  const name = body.name != null && clean(body.name, 24).length >= 2 ? clean(body.name, 24) : user.name;
+  const exists = await env.DB.prepare("SELECT 1 FROM users WHERE ident = ?").bind(ident).first();
+  if (exists) fail(409, "An account with that email or phone already exists.");
+  const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+  await env.DB.prepare("UPDATE users SET ident = ?, name = ?, pw_hash = ?, pw_salt = ? WHERE id = ?")
+    .bind(ident, name, await hashPassword(password, salt), salt, user.id)
+    .run();
+  return json({ ok: true });
+}
+
 // ---------- profile + XP ----------
 const xpFrom = (s) =>
   Math.max(0, Math.round(s.pulls * 10 + s.photos * 5 + s.sales * 25 + Math.max(0, s.banked) + s.reactions * 2 + s.comments + s.meetups * 15));
@@ -209,7 +245,7 @@ async function me(user, env) {
   const stats = await lifetime(env, user.id);
   // Cache XP on the user so friends see your level and gear.
   if (stats.xp !== user.xp) await env.DB.prepare("UPDATE users SET xp = ? WHERE id = ?").bind(stats.xp, user.id).run();
-  return json({ user: { id: user.id, name: user.name, avatar: user.avatar, ident: user.ident, gear: parseGear(user.gear), xp: stats.xp }, stats, lobbies });
+  return json({ user: { id: user.id, name: user.name, avatar: user.avatar, ident: publicIdent(user.ident), guest: isGuest(user.ident), gear: parseGear(user.gear), xp: stats.xp }, stats, lobbies });
 }
 
 async function updateMe(req, user, env) {
@@ -672,6 +708,7 @@ export async function handleSocial(request, env) {
     if (route("GET", ["auth", "config"])) return json({ invite_required: Boolean(env.APP_PASSCODE) });
     if (route("POST", ["auth", "signup"])) return await signup(request, env);
     if (route("POST", ["auth", "login"])) return await login(request, env);
+    if (route("POST", ["auth", "guest"])) return await guest(request, env);
 
     const user = await currentUser(request, env);
     if (!user) fail(401, "Please sign in.");
@@ -680,6 +717,7 @@ export async function handleSocial(request, env) {
       await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(user.tokenHash).run();
       return json({ ok: true });
     }
+    if (route("POST", ["auth", "upgrade"])) return await upgrade(request, user, env);
     if (route("GET", ["me"])) return await me(user, env);
     if (route("PATCH", ["me"])) return await updateMe(request, user, env);
     if (route("POST", ["lobbies"])) return await createLobby(request, user, env);

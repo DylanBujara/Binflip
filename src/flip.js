@@ -1,7 +1,9 @@
 // Flip rating: a fixed formula based on how many times your money you get back.
 //
-//   return multiple = best realistic payout ÷ what you paid
-//   payout = the better of eBay (after ~13.6% fees) and Facebook Marketplace (local, no fees)
+//   return multiple = realistic payout ÷ what you paid
+//   payout (basis "local", the default) = the local Facebook Marketplace value; eBay after ~13.6% fees
+//          only when there's no local price
+//   payout (basis "best") = the better of eBay (after fees) and Facebook Marketplace
 //
 //   loss (under 1×) ....... 0
 //   break even (1×) ........ 1
@@ -51,9 +53,9 @@ export function verdictFor(rating) {
 
 /**
  * All amounts in the same currency.
- * @param {{cost:number|null, ebay:number|null, fb:number|null, liveEbay?:number|null}} p
+ * @param {{cost:number|null, ebay:number|null, fb:number|null, liveEbay?:number|null, basis?:"local"|"best"}} p
  */
-export function flipScore({ cost, ebay, fb, liveEbay = null }) {
+export function flipScore({ cost, ebay, fb, liveEbay = null, basis = "local" }) {
   const ebaySale = liveEbay != null ? liveEbay * ASKING_TO_SOLD : ebay;
   const ebayNet = ebaySale != null ? ebaySale * (1 - EBAY_FEE) : null;
   const fbNet = fb ?? null;
@@ -64,7 +66,8 @@ export function flipScore({ cost, ebay, fb, liveEbay = null }) {
   if (!candidates.length) {
     return { rating: null, verdict: "—", multiple: null, payout: null, channel: null, ebayNet, fbNet, maxBuy: null, usedLive: false };
   }
-  const [channel, payout] = candidates.reduce((a, b) => (b[1] > a[1] ? b : a));
+  const local = candidates.find(([c]) => c === "Facebook Marketplace");
+  const [channel, payout] = basis === "local" && local ? local : candidates.reduce((a, b) => (b[1] > a[1] ? b : a));
   const usedLive = liveEbay != null && channel === "eBay";
   if (cost == null) {
     return { rating: null, verdict: "—", multiple: null, payout, channel, ebayNet, fbNet, maxBuy: payout / TARGET_MULTIPLE, usedLive };

@@ -26,6 +26,9 @@ const settings = {
     return localStorage.getItem("binflip.engine") || "gemini";
   },
   set engine(v) { localStorage.setItem("binflip.engine", v); },
+  // What the flip rating is based on: "local" = local Facebook Marketplace value (default), "best" = better of eBay or FB.
+  get basis() { return localStorage.getItem("binflip.basis") === "best" ? "best" : "local"; },
+  set basis(v) { localStorage.setItem("binflip.basis", v); },
   get passcode() { return localStorage.getItem("binflip.passcode") || ""; },
   set passcode(v) { localStorage.setItem("binflip.passcode", v); },
   get binPrice() {
@@ -34,8 +37,13 @@ const settings = {
   },
   set binPrice(v) { localStorage.setItem("binflip.binPrice", String(v)); },
   get currency() {
+    // One-time switch to the new default (Canadian dollars) for phones still on the old USD default.
+    if (!localStorage.getItem("binflip.currency.v2")) {
+      localStorage.setItem("binflip.currency.v2", "1");
+      if ((localStorage.getItem("binflip.currency") || "USD") === "USD") localStorage.setItem("binflip.currency", "CAD");
+    }
     const c = localStorage.getItem("binflip.currency");
-    return isCurrency(c) ? c : "USD";
+    return isCurrency(c) ? c : "CAD";
   },
   set currency(v) { localStorage.setItem("binflip.currency", v); },
 };
@@ -75,6 +83,7 @@ function flipOf(scan) {
     ebay: rv(r, "ebay_avg_sold"),
     fb: rv(r, "fb_avg_price"),
     liveEbay: r.market ? liveMedian(r) : null,
+    basis: settings.basis,
   });
 }
 const fmtMultiple = (m) => (m == null ? "—" : m === Infinity ? "free" : `${m.toFixed(1)}×`);
@@ -85,7 +94,7 @@ function ratingClass(r) {
   if (r >= 3) return "ok"; // MAYBE: 1.5× – 2×
   return "bad";
 }
-const bestResale = (r) => rv(r, "ebay_avg_sold") ?? rv(r, "fb_avg_price") ?? null; // in display currency
+const bestResale = (r) => (settings.basis === "local" ? rv(r, "fb_avg_price") ?? rv(r, "ebay_avg_sold") : rv(r, "ebay_avg_sold") ?? rv(r, "fb_avg_price")) ?? null; // in display currency
 
 // ---------- navigation ----------
 let currentView = "scan";
@@ -535,7 +544,7 @@ function itemRow(s, { mode = "scan" } = {}) {
     line2 = `Cost ${S(s, "paid")} · Est. ${money(bestResale(r))}${s.soldFor != null ? ` · Sold ${S(s, "soldFor")}` : ""}`;
     line3 = `<span class="status-chip st-${esc(s.status)}">${esc(statusLabel(s.status))}</span>`;
   } else {
-    line2 = `MSRP ${R(r, "msrp")} · eBay ${R(r, "ebay_avg_sold")} · FB ${R(r, "fb_avg_price")}`;
+    line2 = `Local ${R(r, "fb_avg_price")} · eBay ${R(r, "ebay_avg_sold")} · MSRP ${R(r, "msrp")}`;
     line3 = `<span class="verdict ${cls}">${esc(flip.verdict)}</span>${flip.multiple != null ? ` · ${fmtMultiple(flip.multiple)}` : ""}${s.paid != null ? ` · paid ${S(s, "paid")}` : ""}${
       mode === "history" ? ` · ${new Date(s.createdAt).toLocaleDateString()}` : ""
     }${r.barcode ? ` · ${icon("barcode", "ic-inline")}` : ""}${inInventory(s) ? ` · ${icon("box", "ic-inline")}` : ""}`;
@@ -618,9 +627,12 @@ function ratingExplainer(f) {
   if (f.rating == null) return `<p class="muted small">No resale prices found, so there's no flip rating. Check the sold listings below.</p>`;
   const basis = f.channel === "eBay"
     ? `eBay ${f.usedLive ? `live listings × ${ASKING_TO_SOLD} (asking → sold)` : "sold estimate"} after ~${Math.round(EBAY_FEE * 1000) / 10}% fees`
-    : "Facebook Marketplace (local, no fees)";
-  return `<details class="rating-why"><summary>Why ${fmtRating(f.rating)}/10? Best payout ${money(f.payout)} = ${fmtMultiple(f.multiple)} your cost</summary>
-    <p class="small">Payout uses the better channel: ${basis}.</p>
+    : "the local Facebook Marketplace value (what it sells for near you, no fees)";
+  const how = settings.basis === "local"
+    ? f.channel === "eBay" ? `No local price was found, so the payout falls back to ${basis}.` : `The payout is ${basis}.`
+    : `The payout uses the better channel: ${basis}.`;
+  return `<details class="rating-why"><summary>Why ${fmtRating(f.rating)}/10? Payout ${money(f.payout)} = ${fmtMultiple(f.multiple)} your cost</summary>
+    <p class="small">${how} Change this in You → AI &amp; Pricing.</p>
     <table class="scale">
       <tr><td>Loss (under 1×)</td><td>0</td></tr>
       <tr><td>Break even (1×)</td><td>1</td></tr>
@@ -636,12 +648,34 @@ function ratingExplainer(f) {
 const range = (r, lo, hi) => (r[lo] == null && r[hi] == null ? "" : `<div class="range">${R(r, lo)} – ${R(r, hi)}</div>`);
 
 
+/** Plain "should I buy it?" line, worked out from the same numbers as the rating. */
+function buyAdvice(f, paid) {
+  if (f.payout == null) return "";
+  const where = f.channel === "eBay" ? "on eBay (after fees)" : "locally";
+  const cap = `Pay at most ${money(f.maxBuy)} to double your money.`;
+  if (paid == null) return `Sells for about ${money(f.payout)} ${where}. ${cap}`;
+  const profit = f.payout - paid;
+  if (f.rating >= 5) return `Buy it. Sells for about ${money(f.payout)} ${where}, about ${money(profit)} profit on ${money(paid)}.`;
+  if (f.rating >= 3) return `Maybe. Sells for about ${money(f.payout)} ${where}: ${money(profit)} profit if it sells at that price. ${cap}`;
+  if (profit > 0) return `Pass. Only about ${money(profit)} profit ${where}, not worth the time. ${cap}`;
+  return `Pass. Sells for about ${money(f.payout)} ${where}, less than the ${money(paid)} you'd pay.`;
+}
+
+function localComps(r) {
+  const comps = (r.local_comps || []).filter((c) => c.title);
+  if (!comps.length) return "";
+  return `<div class="r-comps"><div class="r-comps-head">Local listings found</div>${comps.map((c) => {
+    const body = `<span class="r-comp-title">${esc(c.title)}</span><span class="r-comp-src">${esc(c.source || "")}</span><b>${c.price != null ? moneyFrom(c.price, r.currency) : "—"}</b>`;
+    return c.url ? `<a class="r-comp" href="${esc(c.url)}" target="_blank" rel="noopener">${body}</a>` : `<div class="r-comp">${body}</div>`;
+  }).join("")}</div>`;
+}
+
 function renderResult(scan, ctx = "history") {
   const r = scan.result;
   const flip = flipOf(scan);
   const rating = flip.rating;
   const cls = ratingClass(rating);
-  const q = encodeURIComponent(r.ebay_search_query || r.item_name);
+  const q = encodeURIComponent(r.fb_search_query || r.ebay_search_query || r.item_name);
   const conf = Math.round((Number(r.identification_confidence) || 0) * 100);
   const inv = inInventory(scan);
   const paid = sv(scan, "paid");
@@ -649,7 +683,7 @@ function renderResult(scan, ctx = "history") {
   const profitStat = (label, net) => (net == null || paid == null ? "" : stat(label, money(net - paid), net - paid >= 0 ? "pos" : "neg"));
   const price = (label, f, lo, hi) => `<div class="r-price"><span>${label}</span><b>${R(r, f)}</b>${r[lo] != null || r[hi] != null ? `<small>${R(r, lo)} – ${R(r, hi)}</small>` : ""}</div>`;
   const list = (title, items) => (items?.length ? `<h4>${title}</h4><ul class="r-list">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
-  const notes = [["MSRP", r.msrp_source], ["eBay", r.ebay_note], ["Facebook", r.fb_note]].filter(([, n]) => n);
+  const notes = [["Local (Facebook)", r.fb_note], ["eBay", r.ebay_note], ["MSRP", r.msrp_source]].filter(([, n]) => n);
 
   return `
   <article class="card result">
@@ -665,10 +699,14 @@ function renderResult(scan, ctx = "history") {
 
     <div class="r-cur">Prices in ${esc(cur())}</div>
     <div class="r-prices">
-      ${price("MSRP", "msrp")}
+      ${price("Local value", "fb_avg_price", "fb_low", "fb_high")}
       ${price("eBay sold", "ebay_avg_sold", "ebay_low", "ebay_high")}
-      ${price("FB local", "fb_avg_price", "fb_low", "fb_high")}
+      ${price("MSRP", "msrp")}
     </div>
+    ${buyAdvice(flip, paid) ? `<p class="r-advice ${cls}">${esc(buyAdvice(flip, paid))}</p>` : ""}
+    ${settings.basis === "local" && flip.channel === "eBay" ? `<p class="estimate-note">No local Facebook Marketplace price found for this one, so the rating uses eBay.</p>` : ""}
+    ${settings.basis === "local" && !settings.location ? `<p class="estimate-note">Set your city in You → AI &amp; Pricing so prices come from Facebook Marketplace near you.</p>` : ""}
+    ${localComps(r)}
 
     <div class="r-stats">
       ${profitStat("eBay profit", flip.ebayNet)}
@@ -710,6 +748,7 @@ function renderResult(scan, ctx = "history") {
     <details class="r-details">
       <summary>${icon("chevronRight", "r-chev")} Details</summary>
       ${ratingExplainer(flip)}
+      ${r.buy_advice ? `<h4>AI's take</h4><p class="small">${esc(r.buy_advice)}</p>` : ""}
       ${list("Why", r.reasons)}
       ${list("Tips", r.tips)}
       ${r.better_photo_hint ? `<p class="hint">${esc(r.better_photo_hint)}</p>` : ""}
@@ -1031,6 +1070,14 @@ document.querySelectorAll('input[name="engine"]').forEach((r) =>
   }),
 );
 $("key-input").addEventListener("change", () => { settings.key = $("key-input").value.trim(); toast("Key saved"); });
+;document.querySelector(`input[name="basis"][value="${settings.basis}"]`).checked = true;
+document.querySelectorAll('input[name="basis"]').forEach((r) =>
+  r.addEventListener("change", () => {
+    settings.basis = r.value;
+    toast(r.value === "local" ? "Rating by local Facebook value" : "Rating by best of eBay or Facebook");
+    rerenderAll();
+  }),
+);
 $("location-input").addEventListener("change", () => { settings.location = $("location-input").value.trim(); toast("Area saved"); });
 $("currency-select").addEventListener("change", async () => {
   await changeCurrency($("currency-select").value);

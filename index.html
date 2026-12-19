@@ -101,7 +101,7 @@
         <div class="set-page" data-page="ai" hidden>
           <div class="set-group-title">AI engine</div>
           <label class="radio"><input type="radio" name="engine" value="gemini" />
-            <div><b>Gemini <span class="badge">Free</span> <span class="badge accent">Recommended</span></b><div class="muted small">Google's AI looks at the photo, then searches Google live for real eBay sold prices, local Facebook Marketplace listings near your area, and retail prices, in your currency.</div></div></label>
+            <div><b>Gemini <span class="badge">Free</span> <span class="badge accent">Recommended</span></b><div class="muted small">Google's AI looks at the photo, then searches Google live for Facebook Marketplace and other local listings near your area, plus eBay sold and retail prices for reference, in your currency.</div></div></label>
           <label class="radio"><input type="radio" name="engine" value="cloudflare" />
             <div><b>Cloudflare AI <span class="badge">Free</span></b><div class="muted small">Identifies the item and estimates prices from the AI's own knowledge. No live search. Used automatically if Gemini is unavailable.</div></div></label>
           <label class="radio"><input type="radio" name="engine" value="claude" />
@@ -116,9 +116,14 @@
           <div class="set-group-title">Your area</div>
           <label class="field">
             <span>City or region, used to find local Facebook Marketplace prices</span>
-            <input id="location-input" type="text" placeholder="e.g. Columbus, OH" />
+            <input id="location-input" type="text" placeholder="e.g. Barrie, ON" />
           </label>
-          <p class="muted small">The more specific, the better: Gemini compares local listings near you with eBay sold prices.</p>
+          <p class="muted small">The more specific, the better: Gemini looks for Facebook Marketplace, Kijiji and other listings near this city.</p>
+          <div class="set-group-title">Flip rating based on</div>
+          <label class="radio"><input type="radio" name="basis" value="local" />
+            <div><b>Local Facebook Marketplace value <span class="badge accent">Default</span></b><div class="muted small">What it realistically sells for near you. eBay is only used when no local price can be found.</div></div></label>
+          <label class="radio"><input type="radio" name="basis" value="best" />
+            <div><b>Best of eBay or Facebook</b><div class="muted small">Uses whichever pays more: eBay sold price after ~13.6% fees, or the local Facebook price.</div></div></label>
         </div>
 
         <div class="set-page" data-page="region" hidden>
@@ -197,6 +202,9 @@
           <p id="auth-error" class="auth-error" hidden></p>
           <button id="auth-submit" class="primary full" type="submit">Sign in</button>
         </form>
+        <div class="auth-or"><span>or</span></div>
+        <button id="auth-guest" class="secondary full" type="button">Continue as guest</button>
+        <p class="muted small auth-guest-note">No email needed. You can save it as a full account later in You.</p>
       </div>
     </div>
 

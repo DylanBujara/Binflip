@@ -275,6 +275,24 @@ async function setupAuth() {
       btn.disabled = false;
     }
   });
+  $("auth-guest").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    $("auth-error").hidden = true;
+    try {
+      const data = await api("auth/guest", { method: "POST", body: { invite: $("auth-invite").value } });
+      state.token = data.token;
+      localStorage.setItem("binflip.token", data.token);
+      $("auth").hidden = true;
+      await afterSignIn();
+    } catch (err) {
+      // An invite-only app needs the code for guests too.
+      if (inviteRequired) setMode("signup");
+      $("auth-error").textContent = err.message;
+      $("auth-error").hidden = false;
+    } finally {
+      e.target.disabled = false;
+    }
+  });
   setMode("login");
 }
 
@@ -1568,7 +1586,7 @@ function renderProfile() {
       <button class="hero-btn" data-act="armory" type="button" title="Armory">${hero({ ...user, xp: stats.xp }, "xl")}</button>
       <div class="profile-who">
         <input id="profile-name" value="${esc(user.name)}" maxlength="24" aria-label="Display name" />
-        <div class="muted small">${esc(user.ident)}</div>
+        <div class="muted small">${user.guest ? "Guest account" : esc(user.ident)}</div>
       </div>
     </div>
     <div class="level-card">
@@ -1587,9 +1605,34 @@ function renderProfile() {
     </div>
     <details class="rating-why"><summary>How to earn XP</summary>
       <p class="small">Brag a pull +10 · post a find +5 · mark a bragged item sold +25 and +1 per $1 profit · each reaction you get +2 · each comment +1 · each hunt you show up to +15</p></details>
+    ${user.guest ? `
+    <form class="guest-save" id="guest-save">
+      <b>Save your account</b>
+      <p class="muted small">You're signed in as a guest. Add an email or phone and a password to keep your XP, gear and crews, and to sign in on another phone.</p>
+      <label class="field"><span>Email or phone number</span><input name="ident" type="text" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" required /></label>
+      <label class="field"><span>Password</span><input name="password" type="password" autocomplete="new-password" minlength="8" placeholder="8+ characters" required /></label>
+      <button class="primary full" type="submit">Save account</button>
+    </form>` : ""}
     <button class="ghost small danger-text" data-act="logout" type="button">Sign out</button>`;
   box.querySelector('[data-act="logout"]').addEventListener("click", () => {
-    if (confirm("Sign out? Your scans stay on this phone.")) signOut();
+    const msg = user.guest
+      ? "Sign out of this guest account? Without saving it first, you can't get back into it (your XP, gear and crews). Your scans stay on this phone."
+      : "Sign out? Your scans stay on this phone.";
+    if (confirm(msg)) signOut();
+  });
+  $("guest-save")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    f.querySelector("button").disabled = true;
+    try {
+      await api("auth/upgrade", { method: "POST", body: { ident: f.ident.value, password: f.password.value, name: $("profile-name").value } });
+      app.toast("Account saved");
+      confetti();
+      await refreshMe();
+    } catch (err) {
+      app.toast(err.message);
+      f.querySelector("button").disabled = false;
+    }
   });
   $("profile-name").addEventListener("change", async (e) => {
     try {

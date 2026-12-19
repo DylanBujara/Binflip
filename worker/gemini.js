@@ -1,6 +1,6 @@
 // POST /api/gemini — the default engine. Google Gemini looks at the photo, then uses Google Search
-// (grounding) to find real current prices: eBay sold listings, Facebook Marketplace / local listings
-// near the user's area, and retail. Prices come back in the user's currency.
+// (grounding) to find real current prices. Local Facebook Marketplace value near the user's area drives
+// the rating; eBay sold listings and retail are references. Prices come back in the user's currency.
 //
 // Needs a free Gemini API key from Google AI Studio, saved on the Worker as the secret GEMINI_API_KEY.
 // Optional: GEMINI_MODEL to pick another model (default below).
@@ -10,26 +10,32 @@ const DEFAULT_MODEL = "gemini-2.5-flash";
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
-const prompt = ({ currency, location, paid, notes }) => `You are an expert reseller who flips items bought at bin stores and liquidation outlets on eBay and Facebook Marketplace.
+const prompt = ({ currency, location, paid, notes }) => {
+  const near = location ? ` in or near ${location}` : " near the user (their country if no area is given)";
+  return `You are an expert reseller. The user buys items at bin stores and liquidation outlets and mostly resells them LOCALLY on Facebook Marketplace${near}. The LOCAL Facebook Marketplace value is the main number their buy decision rests on; eBay is only a reference.
 
 1. Identify the exact item in the photo: brand, product line, model number, size/variant. Read any visible text, labels or barcodes.
-2. Use Google Search to find REAL, CURRENT prices:
-   - MSRP / original retail price.
-   - eBay SOLD / completed listings (not asking prices) for the same item in similar condition.
-   - Facebook Marketplace, Craigslist, OfferUp, Kijiji or other local listings${location ? ` in or near ${location}` : ""}. Local prices matter most for Facebook Marketplace.
-   Prefer listings from ${location ? `${location} and its country` : "the user's country"}. Ignore "for parts", lots and bundles.
-3. Report EVERY price in ${currency}, including any prices you mention in the notes. Convert from other currencies at today's rate if needed; never quote prices in another currency.
-4. Flip rating (the app recalculates it with this exact formula): return multiple = best payout ÷ bin price, where payout = the better of eBay sold price after ~13.6% fees and the Facebook Marketplace price. Loss (under 1×) = 0; 1× = 1; 1.5× = 3; 2× = 5; 5× = 8; 10× or more = 10. max_buy_price = payout ÷ 2.
+2. Find the LOCAL MARKET VALUE first. Use Google Search for Facebook Marketplace listings of this item${near}, for example "<item> facebook marketplace ${location || "<city>"}" and "site:facebook.com/marketplace <item> ${location || ""}". Also use other local listings as comps: Kijiji, Craigslist, OfferUp, Varage Sale and local buy-and-sell groups${near}. Use the same item in similar condition; ignore parts, lots, bundles, wanted ads and obvious overpriced outliers.
+   - fb_avg_price = what it realistically SELLS for locally right now. Marketplace asking prices usually close 10-20% lower after haggling, so adjust asking prices down.
+   - fb_low / fb_high = the realistic local selling range. fb_listings_found = how many local listings you based it on.
+   - fb_note = where the local comps came from and how you got the number (one or two sentences).
+   - local_comps = up to 5 of the local listings you used (title, asking price, source site, link if you have it).
+   - If you find no local listings at all, estimate the local value from eBay sold prices and retail (local used prices usually sit a little under eBay sold), say so in fb_note, set fb_listings_found to 0 and local_comps to [].
+3. For reference only: MSRP / original retail price, and eBay SOLD / completed listings (not asking prices) for the same item in similar condition.
+4. Report EVERY price in ${currency}, including any prices you mention in the notes. Convert from other currencies at today's rate if needed; never quote prices in another currency.
+5. Decision (the app recalculates it with this exact formula): payout = the local value (fb_avg_price); only if there is no local value, use the eBay sold price after ~13.6% fees. multiple = payout / bin price. Loss (under 1x) = 0; 1x = 1; 1.5x = 3; 2x = 5; 5x = 8; 10x or more = 10. max_buy_price = payout / 2. buy_advice = one short plain sentence: should they buy it at the bin price to make a profit selling locally, and the most they should pay.
 
 Bin price the user would pay: ${paid != null ? `${paid} ${currency}` : "not given"}.
 ${notes ? `Notes: ${notes}` : ""}
 
 Finish with ONE fenced \`\`\`json block, no comments, numbers in ${currency} (null when unknown):
 {"currency":"${currency}","item_name":string,"brand":string|null,"model":string|null,"category":string,"identification_confidence":0-1,"condition_assumed":string,
+"fb_avg_price":number|null,"fb_low":number|null,"fb_high":number|null,"fb_listings_found":number|null,"fb_note":string|null,
+"local_comps":[{"title":string,"price":number,"source":string,"url":string|null}],
 "msrp":number|null,"msrp_source":string|null,"ebay_avg_sold":number|null,"ebay_low":number|null,"ebay_high":number|null,"ebay_note":string|null,
-"fb_avg_price":number|null,"fb_low":number|null,"fb_high":number|null,"fb_note":string|null,"recommended_list_price":number|null,
-"best_platform":"eBay"|"Facebook Marketplace"|"Either","sell_speed":"fast"|"medium"|"slow","flip_rating":number,"verdict":"FLIP"|"MAYBE"|"PASS",
-"max_buy_price":number|null,"reasons":[string],"tips":[string],"better_photo_hint":string|null,"ebay_search_query":string}`;
+"recommended_list_price":number|null,"best_platform":"eBay"|"Facebook Marketplace"|"Either","sell_speed":"fast"|"medium"|"slow","flip_rating":number,"verdict":"FLIP"|"MAYBE"|"PASS",
+"max_buy_price":number|null,"buy_advice":string,"reasons":[string],"tips":[string],"better_photo_hint":string|null,"ebay_search_query":string,"fb_search_query":string}`;
+};
 
 function extractJson(text) {
   const fences = [...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].map((m) => m[1]).reverse();
@@ -55,6 +61,18 @@ export function normalizeGemini(d, currency, grounding) {
   out.item_name = String(d.item_name || "Unknown item").slice(0, 160);
   out.reasons = Array.isArray(d.reasons) ? d.reasons.slice(0, 4).map(String) : [];
   out.tips = Array.isArray(d.tips) ? d.tips.slice(0, 3).map(String) : [];
+  out.fb_listings_found = num(d.fb_listings_found);
+  out.buy_advice = d.buy_advice ? String(d.buy_advice).slice(0, 300) : null;
+  out.fb_search_query = d.fb_search_query ? String(d.fb_search_query).slice(0, 120) : null;
+  out.local_comps = (Array.isArray(d.local_comps) ? d.local_comps : [])
+    .filter((c) => c && c.title)
+    .slice(0, 5)
+    .map((c) => ({
+      title: String(c.title).slice(0, 120),
+      price: num(c.price),
+      source: String(c.source || "").slice(0, 40),
+      url: /^https:\/\//.test(String(c.url || "")) ? String(c.url).slice(0, 500) : null,
+    }));
   out.engine = "gemini";
   const seen = new Set();
   out.sources = (grounding?.groundingChunks || [])

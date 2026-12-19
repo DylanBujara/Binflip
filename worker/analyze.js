@@ -12,10 +12,10 @@ From the photo, identify the exact item as precisely as you can: brand, product 
 Then, from your own knowledge of US retail and resale prices (you have no internet access), estimate the following. ALL prices must be in US dollars (USD) for the US market, so eBay and Facebook numbers are directly comparable (the app converts them to the user's currency):
 - MSRP / original retail price in USD.
 - Typical eBay SOLD prices (not asking prices) for this item in the assumed condition.
-- Typical Facebook Marketplace prices.
+- Typical Facebook Marketplace selling prices (local, after haggling). This is the most important number: the user mainly sells locally.
 Be realistic and a little conservative: used/opened liquidation items usually sell for 30-60% of MSRP, less for low-demand items. If unsure of the exact model, base prices on the most likely match and lower identification_confidence.
 
-Flip rating scale (the app recalculates it with this exact formula, so stay consistent): return multiple = best payout ÷ bin price, where payout = the better of eBay sold price after ~13.6% fees and the Facebook Marketplace price. Loss (under 1×) = 0; break even (1×) = 1; 1.5× = 3; 2× = 5; 5× = 8; 10× or more = 10; rising evenly in between. max_buy_price = payout ÷ 2 (the most to pay and still double your money). Mention sell speed, size/shipping hassle and liquidation risks (missing parts, opened box) in reasons.
+Flip rating scale (the app recalculates it with this exact formula, so stay consistent): return multiple = payout ÷ bin price, where payout = the local Facebook Marketplace selling price (what it realistically sells for locally after haggling); only when there is no local price, use the eBay sold price after ~13.6% fees. The user mainly sells locally, so the Facebook number matters most. Loss (under 1×) = 0; break even (1×) = 1; 1.5× = 3; 2× = 5; 5× = 8; 10× or more = 10; rising evenly in between. max_buy_price = payout ÷ 2 (the most to pay and still double your money). Mention sell speed, size/shipping hassle and liquidation risks (missing parts, opened box) in reasons.
 verdict: "FLIP" for rating >= 5, "MAYBE" for 3-4.5, "PASS" below.
 If a clearer photo (label, model number, box) would help, say which in better_photo_hint, else null.
 

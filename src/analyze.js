@@ -9,9 +9,9 @@ Given photos of an item, do this:
 2. Use web search to find:
    - MSRP / original retail price (manufacturer or major retailer listing).
    - eBay SOLD / completed listing prices (not asking prices) for the same item in similar condition.
-   - Facebook Marketplace asking prices (and any other used-market prices you can find if FB is not indexed). Prefer the user's area if given.
+   - FIRST and most important: Facebook Marketplace listings near the user's area (plus Kijiji, Craigslist, OfferUp if FB isn't indexed). fb_avg_price = what it realistically sells for locally (asking prices usually close 10-20% lower).
    Keep searches efficient: a few targeted queries are enough.
-3. Flip rating scale (the app recalculates it with this exact formula, so stay consistent): return multiple = best payout ÷ bin price, where payout = the better of eBay sold price after ~13.6% fees and the Facebook Marketplace price. Loss (under 1×) = 0; break even (1×) = 1; 1.5× = 3; 2× = 5; 5× = 8; 10× or more = 10; rising evenly in between. max_buy_price = payout ÷ 2 (the most to pay and still double your money). Mention sell speed, size/shipping hassle and liquidation risks (missing parts, opened box) in reasons.
+3. Flip rating scale (the app recalculates it with this exact formula, so stay consistent): return multiple = payout ÷ bin price, where payout = the local Facebook Marketplace selling price (what it realistically sells for locally after haggling); only when there is no local price, use the eBay sold price after ~13.6% fees. The user mainly sells locally, so the Facebook number matters most. Loss (under 1×) = 0; break even (1×) = 1; 1.5× = 3; 2× = 5; 5× = 8; 10× or more = 10; rising evenly in between. max_buy_price = payout ÷ 2 (the most to pay and still double your money). Mention sell speed, size/shipping hassle and liquidation risks (missing parts, opened box) in reasons.
 
 If you cannot identify the item confidently, give your best guess, lower identification_confidence, and say what photo (label, model number, box) would help.
 
