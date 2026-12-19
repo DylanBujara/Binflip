@@ -1098,6 +1098,7 @@ async function renderMarketStatus() {
 
 // ---------- accounts + crew ----------
 hydrateIcons();
+lockBottomBar();
 setTitle();
 // Fetch the barcode reader in the background so the first barcode scan is instant.
 setTimeout(() => (window.requestIdleCallback || setTimeout)(() => warmBarcodeReader()), 2500);
@@ -1110,3 +1111,24 @@ initSocial({
   pickFind,
   onSignedIn: () => renderSocialView(currentView),
 });
+
+// iPhone home-screen apps sometimes get a viewport that stops short of the
+// screen's bottom edge, so a bottom:0 bar floats above it. Measure that gap
+// and let CSS push the bar down onto the real edge.
+function lockBottomBar() {
+  const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  if (!standalone) return;
+  const measure = () => {
+    const tag = document.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return; // keyboard open: leave it
+    const landscape = matchMedia("(orientation: landscape)").matches;
+    const screenH = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+    const gap = Math.round(screenH - window.innerHeight);
+    document.documentElement.style.setProperty("--gap", `${gap > 0 && gap <= 60 ? gap : 0}px`);
+  };
+  measure();
+  addEventListener("resize", measure);
+  addEventListener("orientationchange", () => setTimeout(measure, 300));
+  addEventListener("pageshow", measure);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && measure());
+}

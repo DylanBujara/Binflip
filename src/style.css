@@ -19,8 +19,11 @@
   --gold: #f0b232;
   --radius: 8px;
   --topbar: 52px;
-  --tabbar: 56px;
-  --sab: max(6px, calc(env(safe-area-inset-bottom) - 14px));
+  --tabbar: 52px;
+  /* --gap: how far the screen's real bottom edge sits below the app's viewport
+     (iPhone home-screen apps can leave one); set from main.js. */
+  --gap: 0px;
+  --sab: max(4px, calc(max(env(safe-area-inset-bottom), var(--gap)) - 16px));
   color-scheme: dark;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -169,7 +172,7 @@ button { font: inherit; cursor: pointer; }
 .sheet .modal-close { background: var(--card2); color: var(--text); top: 12px; right: 12px; }
 .sheet h3 { margin: 4px 44px 12px 0; }
 .sheet .modal-photo { width: 100%; margin: 6px 0 10px; border-radius: var(--radius); }
-.toast { position: fixed; left: 50%; bottom: calc(var(--tabbar) + 76px + var(--sab)); transform: translateX(-50%); background: var(--deep); color: var(--head); font-weight: 600; font-size: .9rem; padding: 10px 16px; border-radius: 6px; z-index: 90; box-shadow: 0 8px 24px rgba(0,0,0,.45); max-width: 90vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast { position: fixed; left: 50%; bottom: calc(var(--tabbar) + 76px + var(--sab) - var(--gap)); transform: translateX(-50%); background: var(--deep); color: var(--head); font-weight: 600; font-size: .9rem; padding: 10px 16px; border-radius: 6px; z-index: 90; box-shadow: 0 8px 24px rgba(0,0,0,.45); max-width: 90vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 @media (max-width: 380px) { .prices { grid-template-columns: 1fr; } }
 
@@ -229,11 +232,11 @@ button { font: inherit; cursor: pointer; }
 #view-inventory:has(.pick-banner:not([hidden])) .feed-row { box-shadow: inset 0 0 0 1px var(--accent); }
 
 /* ---- bottom tab bar ---- */
-.tabbar { position: fixed; bottom: 0; left: 0; right: 0; height: calc(var(--tabbar) + var(--sab)); display: flex; align-items: flex-start; justify-content: space-around; background: var(--deep); padding-bottom: var(--sab); z-index: 6; }
+.tabbar { position: fixed; bottom: calc(-1 * var(--gap)); left: 0; right: 0; height: calc(var(--tabbar) + var(--sab)); display: flex; align-items: flex-start; justify-content: space-around; background: var(--deep); padding-bottom: var(--sab); z-index: 6; }
 /* Paint the tab bar's colour well below the screen edge: iPhone home-screen apps can leave a strip
    under fixed bottom bars on short pages, and rubber-band scrolling shows it too. */
 .tabbar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 300px; background: var(--deep); }
-.tab { position: relative; flex: 1; background: none; border: 0; color: var(--muted); padding: 8px 0 0; height: var(--tabbar); justify-content: flex-start; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.tab { position: relative; flex: 1; background: none; border: 0; color: var(--muted); padding: 6px 0 0; height: var(--tabbar); justify-content: flex-start; display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .tab .ic { width: 24px; height: 24px; }
 .tab > .ic, .tab .scan-circle { flex: 0 0 26px; }
 .tab > span:last-child { font-size: .7rem; font-weight: 600; }
@@ -408,7 +411,7 @@ body[data-view="crew"] main { padding-bottom: calc(var(--tabbar) + 76px + var(--
 .thread-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; background: var(--panel); border: 0; border-radius: 4px; padding: 5px 10px; color: var(--link); font-weight: 600; font-size: .82rem; }
 .thread-link .ic { width: 16px; height: 16px; color: var(--muted); }
 
-.composer { position: fixed; left: 0; right: 0; bottom: calc(var(--tabbar) + var(--sab)); z-index: 5; display: flex; align-items: center; gap: 4px; max-width: 680px; margin: 0 auto; padding: 8px 12px; background: var(--bg); }
+.composer { position: fixed; left: 0; right: 0; bottom: calc(var(--tabbar) + var(--sab) - var(--gap)); z-index: 5; display: flex; align-items: center; gap: 4px; max-width: 680px; margin: 0 auto; padding: 8px 12px; background: var(--bg); }
 .composer input { flex: 1; min-width: 0; background: var(--card2); border-radius: 8px; padding: 11px 12px; }
 .composer input:focus { box-shadow: none; }
 .composer-plus { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--card2); color: var(--text); display: grid; place-items: center; }
